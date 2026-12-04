@@ -134,9 +134,31 @@
       count.hidden = !n;
     }
 
+    // epub.js draws the marks from where the words are when a chapter is shown, and only
+    // again if its width changes. After a resize (opening or closing a panel) the chapter
+    // is shown anew and its pictures and fonts load later, moving the words under the
+    // marks: draw them again whenever the chapter's layout changes
+    function follow(view, contents) {
+      const doc = contents.document;
+      let timer = 0;
+      const again = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (view.pane && view.contents) view.pane.render(); }, 50);
+      };
+      doc.addEventListener('load', again, true);
+      if (doc.fonts) doc.fonts.addEventListener('loadingdone', again);
+      const Watch = contents.window && contents.window.ResizeObserver;
+      if (Watch && doc.body) {
+        const watch = new Watch(again);
+        doc.body.querySelectorAll('img, svg, video, object').forEach((el) => watch.observe(el));
+      }
+      again();
+    }
+
     rendition.on('rendered', (section, view) => {
       const contents = view && view.contents;
       if (!contents) return;
+      follow(view, contents);
       notes.list().forEach((a) => {
         if (placed.has(a.id) || spineOf(a) !== section.index) return;
         const cfi = a.cfi || cfiFor(a, contents);

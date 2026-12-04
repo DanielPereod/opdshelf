@@ -14,7 +14,8 @@ env:
   IMAGE: koalilla/opds-server
 
 jobs:
-  # Published only from a commit whose CI passed
+  # Tagged only from a commit whose CI passed. The images build meanwhile
+  # and are pushed by digest only, so nothing is published before it passes
   ci:
     runs-on: ubuntu-latest
     permissions:
@@ -30,7 +31,6 @@ jobs:
   # Each architecture builds on a runner of its own kind: arm64 under QEMU
   # took about six times as long as amd64
   build:
-    needs: ci
     strategy:
       fail-fast: true
       matrix:
@@ -85,7 +85,7 @@ jobs:
           retention-days: 1
 
   merge:
-    needs: build
+    needs: [ci, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

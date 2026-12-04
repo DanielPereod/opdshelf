@@ -3500,6 +3500,40 @@ a.top-book:hover {
   background: var(--hl);
 }
 
+/* The last point set by hand: a pin in the margin and a bar before its first word,
+   in the page's ink so it never looks like a coloured highlight */
+.read-point {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.read-point[hidden] {
+  display: none;
+}
+
+.read-point-bar {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.read-point-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 11px;
+  pointer-events: auto;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
 /* Toolbar over the page while text is selected */
 .sel-bar {
   position: absolute;

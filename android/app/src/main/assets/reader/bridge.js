@@ -2,7 +2,6 @@
 // into KOReader xpointers and back, like the web reader does.
 (function () {
   if (window.OPDShelf) return;
-  const MARK = 'opdshelf-mark';
 
   // First text position at or after a point of the screen
   function caretAt(x, y) {
@@ -142,40 +141,6 @@
     return Math.max(0, Math.min(1, (rect.left + root.scrollLeft + 1) / root.scrollWidth));
   }
 
-  // Highlights the passage starting at the xpointer
-  function highlight(xpointer, context) {
-    if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return false;
-    const point = locate(xpointer, context);
-    if (!point) return false;
-    if (!document.getElementById(MARK)) {
-      const style = document.createElement('style');
-      style.id = MARK;
-      style.textContent = `::highlight(${MARK}) { background-color: rgba(255, 196, 0, 0.45); }`;
-      document.head.append(style);
-    }
-    const wanted = Math.max(((context && context.selected) || '').replace(/\s+/g, '').length, 12);
-    const walker = document.createTreeWalker(document.body, 4);
-    const range = document.createRange();
-    range.setStart(point.node, point.offset);
-    let count = 0;
-    let end = null;
-    walker.currentNode = point.node;
-    for (let t = point.node.nodeType === 3 ? point.node : walker.nextNode(); t && !end; t = walker.nextNode()) {
-      for (let i = t === point.node ? point.offset : 0; i < t.data.length; i++) {
-        if (!/\s/.test(t.data[i])) count++;
-        if (count >= wanted && (i + 1 >= t.data.length || /\s/.test(t.data[i + 1]))) {
-          end = { node: t, offset: i + 1 };
-          break;
-        }
-      }
-      if (!end) range.setEnd(t, t.data.length);
-    }
-    if (end) range.setEnd(end.node, end.offset);
-    CSS.highlights.set(MARK, new Highlight(range));
-    setTimeout(() => CSS.highlights.delete(MARK), 6000);
-    return true;
-  }
-
   // Android's WebView scrolls the page sideways while a selection handle is dragged in
   // paginated (multi-column) books, so the selection jumps to another page and grabs text
   // the reader never meant (readium/kotlin-toolkit#325, a Chromium bug). While the selection
@@ -204,5 +169,5 @@
     }, true);
   })();
 
-  window.OPDShelf = { firstVisible, selection, selectionRange, extendTo, progression, highlight };
+  window.OPDShelf = { firstVisible, selection, selectionRange, extendTo, progression };
 })();

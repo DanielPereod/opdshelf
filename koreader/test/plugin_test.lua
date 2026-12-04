@@ -209,10 +209,12 @@ check(put.manual == true and put.progress == xp(12) and put.device_id == "KOBO-I
 check(put.context.selected == "w12 w13" and put.context.before:match("w11$") and put.context.after:match("^w12"), "with the text around it")
 check(put.timestamp and put.sent_at and put.percentage == 0.06, "and the time it was read and sent")
 check(shown[#shown].text:match("Last position set"), "confirms it")
+check(p.point == xp(12) and doc_settings:readSetting("opdshelf_point") == xp(12), "keeps the point to draw it on the page")
 
 -- 3. Turning pages sends the position a few seconds later
 page_first = 21; p:onPageUpdate()
 check(doc_settings:readSetting("opdshelf_mark") == nil, "leaving the marked page forgets the mark")
+check(p.point == xp(12), "but the point stays drawn until another one replaces it")
 check(#scheduled == 1 and scheduled[1].s == 3, "schedules sending the position")
 page_first = 41; p:onPageUpdate()
 check(#scheduled == 1, "only once while turning pages")
@@ -327,6 +329,7 @@ p:onStreamEvent("progress", cjson.encode({ document = "DOCHASH",
 check(shown[#shown].kind == "confirm" and shown[#shown].text:match("A point to continue this book from was set on Firefox"), "offers to go to a point set on another device")
 shown[#shown].ok_callback()
 check(events[#events].name == "GotoXPointer" and events[#events].args[1] == xp(50), "goes there")
+check(p.point == xp(50), "a point set on another device replaces the one drawn")
 check(selection_drawn and selection_drawn[1] == xp(50) and selection_drawn[2] == xp(53), "and highlights the marked words")
 check(p:position() == xp(50), "the point is the position while it is on screen")
 runScheduled()
@@ -828,6 +831,14 @@ for _i, name in ipairs({ "main", "opdshelf_browser", "opdshelf_home", "opdshelf_
         end
     end
 end
+-- The point drawn on the page: a bar before the first word, with a flag into the margin
+local Point = dofile(plugin_dir .. "/opdshelf_point.lua")
+local spot = Point.layout({ x = 100, y = 40, w = 30, h = 20 }, 3)
+check(spot.bar.x + spot.bar.w < 100 and spot.bar.y == 40 and spot.bar.h == 20, "the bar is just before the word, as tall as its line")
+check(spot.head.x + spot.head.w == spot.bar.x + spot.bar.w and spot.head.y == 40, "the flag sits at the top of the bar, into the margin")
+check(Point.layout({ x = 1, y = 0, w = 10, h = 20 }, 3).head.x == 0, "never off the screen")
+check(Point.layout({ x = 1, y = 0, w = 0, h = 0 }, 3) == nil, "nothing for an empty box")
+
 check(#missing == 0, "every text has its Spanish version" .. (#missing > 0 and (":\n  " .. table.concat(missing, "\n  ")) or ""))
 
 print("all good")

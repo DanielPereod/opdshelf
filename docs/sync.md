@@ -2,7 +2,7 @@
 
 The web reader saves where you are on the server, so a book opens at the same place in any browser. While offline it keeps reading from a local copy and sends the position when the connection is back. Positions are stored in `DATA_DIR/progress.json`.
 
-A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence and highlight it.
+A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence. The web reader, the Android app and KOReader mark that point on the page with a bar before its first word and a pin beside it (unlike a highlight), until another point replaces it, however far you read on.
 
 Which position wins:
 - The most recent one, by when it was read (not when it reached the server), so a position saved offline earlier does not replace newer reading done elsewhere.
@@ -48,7 +48,7 @@ Install the OPDShelf plugin from [`koreader/opdshelf.koplugin`](../koreader/opds
 | The other device is behind | It asks before going back |
 | You are turning pages right now | It never moves the page under you: it asks |
 | Both devices read since they last synced (for example one offline) | It shows both positions and lets you choose; the one you keep becomes the latest everywhere |
-| A sentence was set as last position on another device | It offers to go there and highlights it |
+| A sentence was set as last position on another device | It offers to go there, highlights it for a moment and marks the point on the page until another one replaces it |
 
 **Set as last position**: select some text and choose it in the selection menu. Other devices open the book on that sentence. **Go to where another device left it** lists the latest position of each device, to jump back to any of them.
 
@@ -66,7 +66,7 @@ KOReader's own **Progress sync** also works without the plugin: set its custom s
 
 | Method | URL | Content |
 |--------|-----|---------|
-| `GET` | `/api/progress/<document>` | `current` position and `history` of a book, its `mark`, and where it is at (`status`: `finished`, `reading` or `null`, and `status_at`) |
+| `GET` | `/api/progress/<document>` | `current` position and `history` of a book, the last `point` set by hand (`manual`, kept even when more than 30 positions came after it), its `mark`, and where it is at (`status`: `finished`, `reading` or `null`, and `status_at`) |
 | `PUT` | `/api/progress/<document>` | Save a position: `progress`, `percentage` (0–1), `device`, `device_id`, and optionally `cfi`, `context` (`before`, `after`, `selected`), `manual`, `timestamp` (Unix seconds, when it was read) and `sent_at` (the device's clock when sending, to correct a wrong clock). Answers the `current` position, whether yours was `accepted` (false when a newer one from another device won) and `server_time` |
 | `GET` | `/api/progress` | The `current` position of every book that has one, newest first, with the `path` and `title` of the book (`null` when the file is not in the library), where each one is at (`status`: `finished`, `reading`, or `null` when it was marked as unread after its last position; `status_at`), the read/unread `marks` (`document`, `path`, `title`, `state`, `at`), the marks that were `cleared` and when (`document`, `at`, kept for 400 days), and `finished_at`, the share of the book (0.99) from which it counts as finished. Clients use this status instead of working it out themselves |
 | `PUT` | `/api/marks` | Mark books as read or unread, which the web panel shows as finished or not started and the Android app as finished or not: `state` (`read`, `unread`, or `null` to clear: a book that was never marked finished, or is below `finished_at`, goes back to showing how far it was read), and the books as `paths` in the library or `documents` ids. Optionally `at` (Unix seconds, when it was marked) and `sent_at` (the device's clock when sending): a newer mark of the same book is then kept. Answers each book's mark afterwards in `marks`, by document id. Positions are not changed |

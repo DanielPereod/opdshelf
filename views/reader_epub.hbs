@@ -83,6 +83,7 @@
 <script src="/static/app/notes.js?v={{v}}"></script>
 <script src="/static/reader/highlights.js?v={{v}}"></script>
 <script src="/static/reader/tools.js?v={{v}}"></script>
+<script src="/static/reader/point.js?v={{v}}"></script>
 <script data-url="/download/{{urlPath book.path}}?inline=1" data-key="{{book.path}}" data-document="{{document}}">
   (function () {
     const { url, key, document: documentId } = document.currentScript.dataset;
@@ -465,10 +466,15 @@
       pos.context.selected = range.toString().replace(/\s+/g, ' ').trim().slice(0, 200);
       pos.manual = true;
       highlights.clearSelection();
-      sync.save(pos).then(() => ReaderSync.toast(t('Last position set. Other devices will open the book here.')));
+      const saved = sync.save(pos);
+      readPoint.set(sync.point());
+      saved.then(() => ReaderSync.toast(t('Last position set. Other devices will open the book here.')));
     };
 
-    // Turns a saved position into a CFI the reader can open, and the range to highlight
+    // The last point set by hand, marked in the text until another one replaces it
+    const readPoint = ReaderPoint.mount({ rendition, viewer: document.getElementById('viewer'), resolve: (r) => target(r) });
+
+    // Turns a saved position into a CFI the reader can open, and the range of the point set by hand
     async function target(record) {
       let section = null;
       let point = null;
@@ -525,7 +531,7 @@
     }
 
     async function open() {
-      const { record, from } = await sync.load();
+      const { record, from, point } = await sync.load();
       let start = null;
       if (record) {
         start = await target(record).catch(() => null);
@@ -540,10 +546,7 @@
       status.remove();
       // Highlights made on other devices, and one to open from the book's page (#note=<id>)
       notes.load().then(() => highlights.openFromHash());
-      if (start && start.highlight) {
-        rendition.annotations.highlight(start.highlight, {}, null, 'sync-mark');
-        setTimeout(() => rendition.annotations.remove(start.highlight, 'highlight'), 6000);
-      }
+      readPoint.set(point);
       if (from) {
         const pct = Math.round((record.percentage || 0) * 100);
         ReaderSync.toast(record.manual
@@ -551,16 +554,14 @@
           : t('Continuing from {device} ({pct}%)', { device: from, pct }));
       }
       // Reading done meanwhile on another device
-      sync.follow((remote) => ReaderSync.remoteToast(remote, async () => {
-        const goal = await target(remote).catch(() => null)
-          || (remote.percentage ? { cfi: book.locations.cfiFromPercentage(remote.percentage) } : null);
-        if (!goal) return;
-        await rendition.display(goal.cfi);
-        if (goal.highlight) {
-          rendition.annotations.highlight(goal.highlight, {}, null, 'sync-mark');
-          setTimeout(() => rendition.annotations.remove(goal.highlight, 'highlight'), 6000);
-        }
-      }), { annotations: (list) => notes.applyRemote(list), resync: () => notes.load() });
+      sync.follow((remote) => {
+        readPoint.set(remote);
+        ReaderSync.remoteToast(remote, async () => {
+          const goal = await target(remote).catch(() => null)
+            || (remote.percentage ? { cfi: book.locations.cfiFromPercentage(remote.percentage) } : null);
+          if (goal) await rendition.display(goal.cfi);
+        });
+      }, { annotations: (list) => notes.applyRemote(list), resync: () => notes.load() });
     }
     const failed = (err) => {
       status.textContent = t('Cannot open this book: {reason}', { reason: (err && err.message) || err });

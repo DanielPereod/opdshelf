@@ -44,6 +44,7 @@ local util = require("util")
 local Client = require("opdshelf_client")
 local Stream = require("opdshelf_stream")
 local Notes = require("opdshelf_notes")
+local Point = require("opdshelf_point")
 local Sync = require("opdshelf_sync")
 local Update = require("opdshelf_update")
 local T = require("ffi/util").template
@@ -347,7 +348,7 @@ function OPDShelf:digest()
             if stored and stored ~= actual then
                 -- Another book: nothing of what the plugin knows of the old one applies
                 self.ui.doc_settings:saveSetting("partial_md5_checksum", actual)
-                for _i, key in ipairs({ "opdshelf_sync", "opdshelf_notes", "opdshelf_mark" }) do
+                for _i, key in ipairs({ "opdshelf_sync", "opdshelf_notes", "opdshelf_mark", "opdshelf_point" }) do
                     self.ui.doc_settings:delSetting(key)
                 end
                 self.doc_state = nil
@@ -538,6 +539,7 @@ end
 --- Acts on the server's position of the open book.
 function OPDShelf:handleRemote(remote, reason)
     if not self:hasBook() or self.closed then return end
+    self:adoptPoint(remote)
     local state = self:docState()
     local here = select(2, self:position())
     local action = Sync.decide{
@@ -767,6 +769,7 @@ function OPDShelf:pull(reason)
     self:noteServerTime(body)
     self.history = body.history
     self:applyMark(body.mark)
+    self:adoptPoint(body.point)
     self:handleRemote(body.current, reason)
 end
 
@@ -800,9 +803,25 @@ function OPDShelf:setLastPosition(selected)
         context.after = utf8Head(context.after, 400)
         -- Until this page is left, this point is the position instead of the top of the page
         self:setMark(xp)
+        self:setPoint(xp)
         self:closePrompt()
         self:push{ force = true, now = true, manual = true, context = context, interactive = true }
     end)
+end
+
+-- The last point set by hand, drawn on the page until another one replaces it
+function OPDShelf:setPoint(xp)
+    if type(xp) ~= "string" or xp == self.point then return end
+    self.point = xp
+    self.ui.doc_settings:saveSetting("opdshelf_point", xp)
+    UIManager:setDirty(self.dialog, "ui")
+end
+
+-- A point set by hand on any device, as the server sends it
+function OPDShelf:adoptPoint(record)
+    if type(record) ~= "table" or not record.manual or self.ui.document.info.has_pages then return end
+    local ok, xp = pcall(self.locate, self, record)
+    if ok then self:setPoint(xp) end
 end
 
 function OPDShelf:setMark(xp)
@@ -1062,6 +1081,10 @@ function OPDShelf:onReaderReady()
     self.document = self:digest()
     if not self.document then return end
     self.mark = self.ui.doc_settings:readSetting("opdshelf_mark")
+    self.point = self.ui.doc_settings:readSetting("opdshelf_point")
+    if self.ui.view and self.ui.view.registerViewModule and not self.ui.document.info.has_pages then
+        self.ui.view:registerViewModule("opdshelf_point", Point.new(self))
+    end
     self.last_sent = self:position()
     -- Where the book opened: reading starts when the position leaves it
     self.seen_position = self.last_sent

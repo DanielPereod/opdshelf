@@ -554,6 +554,10 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("{device} set a point here", "{device} ha marcado un punto aquí"),
     ("{device} is at {pct}%", "{device} va por el {pct}%"),
     ("Go there", "Ir allí"),
+    (
+        "Your last point, set on {device} ({when})",
+        "Tu último punto, marcado en {device} ({when})",
+    ),
     ("just now", "ahora mismo"),
     ("Sign in - OPDShelf", "Entrar - OPDShelf"),
     ("Edit {title} - OPDShelf", "Editar {title} - OPDShelf"),

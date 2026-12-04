@@ -34,6 +34,8 @@ data class ProgressResponse(
     val current: Position? = null,
     /** Marked as finished or not on some device. */
     val mark: ReadMark? = null,
+    /** The last point set by hand ("Set as last position"), which the reader marks in the text. */
+    val point: Position? = null,
 )
 
 /** This device's last position for a book, and whether the server has it yet. */
@@ -46,7 +48,13 @@ data class LocalPosition(
 )
 
 /** Where to open a book, and the other device it comes from, if any. */
-data class StartPosition(val position: Position?, val locator: String?, val fromDevice: String?)
+data class StartPosition(
+    val position: Position?,
+    val locator: String?,
+    val fromDevice: String?,
+    /** The last point set by hand, to mark in the text. */
+    val point: Position? = null,
+)
 
 /**
  * Picks where to open a book from this device's last position and the server's.

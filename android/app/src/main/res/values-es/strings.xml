@@ -242,6 +242,9 @@
     <string name="delete_highlight">Borrar el subrayado</string>
     <string name="highlight_deleted">Subrayado borrado</string>
     <string name="highlight_added">Subrayado</string>
+    <string name="extend_highlight">Seguir en otra página</string>
+    <string name="extend_hint">Pasa página y toca la palabra donde acaba el subrayado</string>
+    <string name="extend_other_chapter">Un subrayado no puede seguir en otro capítulo</string>
     <string name="share_highlights">Compartir subrayados</string>
     <string name="search_highlights">Buscar en subrayados y notas</string>
     <string name="with_note">Con nota</string>

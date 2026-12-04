@@ -504,8 +504,10 @@ pub async fn root(State(state): State<AppState>, headers: HeaderMap, Query(query
     let count = |template: &str, n: usize| fill(&lang.text(template), &[("n".into(), n.to_string())]);
     let snapshot = state.library.snapshot().await;
     let base = base_url(&state, &headers);
-    let updated = latest(&snapshot.books);
-    let books = snapshot.books.len();
+    let library_books = snapshot.library_books();
+    let updated = latest(library_books.iter().copied());
+    let books = library_books.len();
+    let articles = snapshot.articles();
     let mut feed = Feed::new(&base, "root", "OPDShelf", NAV, "/".into());
 
     // Listed without counting, so the root does not wait for every book's id
@@ -533,6 +535,16 @@ pub async fn root(State(state): State<AppState>, headers: HeaderMap, Query(query
         ACQ,
         updated,
     );
+    if !articles.is_empty() {
+        feed.nav_entry(
+            "articles",
+            &lang.text("Articles"),
+            &count("{n} articles, newest first", articles.len()),
+            "/opds/articles",
+            ACQ,
+            latest(articles.iter().copied()),
+        );
+    }
     if !snapshot.folders.is_empty() {
         let folders = snapshot.subfolders("").len();
         feed.nav_entry(
@@ -582,7 +594,7 @@ pub async fn root(State(state): State<AppState>, headers: HeaderMap, Query(query
 pub async fn books(State(state): State<AppState>, headers: HeaderMap, Query(query): Query<FeedQuery>) -> Response {
     let lang = Lang::from_headers(&headers);
     let snapshot = state.library.snapshot().await;
-    let mut books: Vec<&Book> = snapshot.books.iter().collect();
+    let mut books: Vec<&Book> = snapshot.library_books();
     let sort = SortMode::parse(query.sort.as_deref());
     sort.sort(&mut books);
     let href = path_with_query("/opds/books", sort);
@@ -601,6 +613,26 @@ pub async fn books(State(state): State<AppState>, headers: HeaderMap, Query(quer
     feed.link("up", "/", NAV);
     let books = fill_feed(&state, &mut feed, lang, books, &query, &href).await;
     feed.render(latest(books.iter().copied()))
+}
+
+/// The articles saved from web addresses, newest first, apart from the books.
+pub async fn articles(State(state): State<AppState>, headers: HeaderMap, Query(query): Query<FeedQuery>) -> Response {
+    let lang = Lang::from_headers(&headers);
+    let snapshot = state.library.snapshot().await;
+    let mut articles = snapshot.articles();
+    let sort = SortMode::parse(query.sort.as_deref());
+    sort.sort(&mut articles);
+    let href = path_with_query("/opds/articles", sort);
+    let mut feed = Feed::new(
+        &base_url(&state, &headers),
+        &format!("articles:{}", sort.as_str()),
+        &lang.text("Articles"),
+        ACQ,
+        href.clone(),
+    );
+    feed.link("up", "/", NAV);
+    let articles = fill_feed(&state, &mut feed, lang, articles, &query, &href).await;
+    feed.render(latest(articles.iter().copied()))
 }
 
 /// Started books that are not finished, last read first.
@@ -639,7 +671,7 @@ pub async fn random(State(state): State<AppState>, headers: HeaderMap, Query(que
     use rand::seq::SliceRandom;
     let lang = Lang::from_headers(&headers);
     let snapshot = state.library.snapshot().await;
-    let books: Vec<&Book> = snapshot.books.iter().collect();
+    let books: Vec<&Book> = snapshot.library_books();
     let href = "/opds/random";
     let mut feed = Feed::new(
         &base_url(&state, &headers),

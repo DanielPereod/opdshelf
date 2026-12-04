@@ -323,6 +323,24 @@ class Api(private val settings: Settings) {
         }
     }
 
+    /**
+     * Saves the article at a web address ([text] may be a shared text with the address in
+     * it): the server keeps its readable part as an EPUB in its articles folder.
+     */
+    suspend fun saveArticle(text: String): SavedArticle = withContext(Dispatchers.IO) {
+        val body = JsonObject(mapOf("url" to JsonPrimitive(text))).toString().toRequestBody("application/json".toMediaType())
+        // The server downloads the page and its pictures before it answers
+        val slow = client.newBuilder().readTimeout(2, TimeUnit.MINUTES).build()
+        slow.newCall(Request.Builder().url(url("/api/articles")).post(body).build()).execute().use {
+            val text = it.body?.string().orEmpty()
+            if (!it.isSuccessful) {
+                val error = runCatching { json.decodeFromString(ErrorResponse.serializer(), text) }.getOrNull()
+                throw HttpError(it.code, error?.error ?: "${it.code} ${it.message}", error?.code)
+            }
+            json.decodeFromString(SavedArticle.serializer(), text)
+        }
+    }
+
     /** Checks the address and login. */
     suspend fun check() {
         feed(url("/"))
@@ -334,6 +352,10 @@ class Api(private val settings: Settings) {
 data class ServerFolder(val path: String, val name: String = path.substringAfterLast('/'), val count: Int = 0) {
     val depth get() = path.count { it == '/' }
 }
+
+/** An article saved on the server, or found saved already. */
+@kotlinx.serialization.Serializable
+data class SavedArticle(val path: String, val title: String = "", val existing: Boolean = false)
 
 @kotlinx.serialization.Serializable
 private data class FoldersResponse(val folders: List<ServerFolder> = emptyList())

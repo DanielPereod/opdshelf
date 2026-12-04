@@ -360,4 +360,19 @@
     <string name="deselect_all">Deseleccionar todo</string>
     <!-- On a cover tile with no picture, when the format is unknown -->
     <string name="cover_book">Libro</string>
+    <!-- Artículos guardados desde una dirección web -->
+    <string name="section_articles">Artículos</string>
+    <string name="save_article">Guardar como artículo</string>
+    <string name="article_not_connected">Conecta primero con tu servidor para guardar artículos.</string>
+    <string name="article_saving">Guardando el artículo…</string>
+    <string name="article_saved">Guardado en Artículos: %1$s</string>
+    <string name="article_existing">Ya estaba en Artículos: %1$s</string>
+    <string name="article_failed">No se pudo guardar el artículo: %1$s</string>
+    <string name="error_article_url">Lo compartido no tiene ninguna dirección web.</string>
+    <string name="error_article_fetch">El servidor no pudo descargar la página. Comprueba que la web funciona.</string>
+    <string name="error_article_not_page">Esa dirección no es una página web.</string>
+    <string name="error_article_none">No se encontró ningún artículo en esa página.</string>
+    <string name="error_read_only">La carpeta de la biblioteca en el servidor es de solo lectura.</string>
+    <string name="empty_articles">Aún no hay artículos</string>
+    <string name="empty_articles_text">Comparte una página web desde el navegador con OPDShelf para guardarla aquí, lista para leer sin menús ni anuncios.</string>
 </resources>

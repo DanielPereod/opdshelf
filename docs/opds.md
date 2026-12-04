@@ -2,10 +2,11 @@
 
 | URL | Content |
 |-----|---------|
-| `/` | Catalog root: continue reading, recently added, by title, folders, authors, series, random and search |
+| `/` | Catalog root: continue reading, recently added, by title, articles, folders, authors, series, random and search |
 | `/opds/reading` | Books started and not finished, last read first |
 | `/opds/random` | A page of books picked at random, different on every visit |
 | `/opds/books?sort=name-asc` | Every book. `sort` is `date-desc` (default), `date-asc`, `name-asc` or `name-desc` |
+| `/opds/articles` | Articles saved from web addresses (the books of `ARTICLES_FOLDER`), newest first. `/opds/books`, `/opds/random`, authors and series leave them out |
 | `/opds/folders/<path>` | Subfolders and books of a folder |
 | `/opds/authors` | Authors, each linking to their books |
 | `/opds/series` | Series, each linking to its books in volume order |
@@ -40,4 +41,5 @@ CBZ, CBR and CB7 entries carry an [OPDS-PSE](https://github.com/anansi-project/o
 | `/admin` | Web panel |
 | `/read/<path>` | Read a book in the browser |
 | `/download/<path>` | Download the original file |
+| `POST /api/articles` | Save the article at a web address: `{"url": "https://…"}` (a text with the address in it works too). Answers `{"path", "title", "existing"}`; a page saved before is not saved twice |
 | `/healthz` | Health check (used by the Docker image) |

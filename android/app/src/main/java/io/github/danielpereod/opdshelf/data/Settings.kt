@@ -41,6 +41,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("explore_grid", true)
         set(value) = prefs.edit().putBoolean("explore_grid", value).apply()
 
+    /** When "Later" was last pressed on an update, in milliseconds, 0 if never. */
+    var updateSnoozedAt: Long
+        get() = prefs.getLong("update_snoozed_at", 0)
+        set(value) = prefs.edit().putLong("update_snoozed_at", value).apply()
+
+    /** When the server was last asked for a new version of the app, in milliseconds. */
+    var updateCheckedAt: Long
+        get() = prefs.getLong("update_checked_at", 0)
+        set(value) = prefs.edit().putLong("update_checked_at", value).apply()
+
     fun forgetServer() {
         prefs.edit().remove("server").remove("username").remove("password").apply()
     }

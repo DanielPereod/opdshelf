@@ -87,6 +87,8 @@ local home_requested = false
 local update_checked = false
 -- Seconds after starting before looking for an update
 local UPDATE_DELAY = 10
+-- After "Later", KOReader's starts do not ask again for this long (the menu still does)
+local UPDATE_SNOOZE = 3 * 24 * 3600
 
 local function urlEncode(s)
     return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end))
@@ -1620,11 +1622,19 @@ function OPDShelf:checkForUpdate(interactive)
     if latest <= current then
         return say(_("OPDShelf is up to date."))
     end
+    local snoozed = tonumber(self.state:readSetting("update_snoozed_at"))
+    if not interactive and snoozed and os.time() - snoozed >= 0 and os.time() - snoozed < UPDATE_SNOOZE then
+        return
+    end
     UIManager:show(ConfirmBox:new{
         text = T(_("A new version of OPDShelf is available (%1). Update now?"), Update.describe(latest)),
         ok_text = _("Update"),
         cancel_text = _("Later"),
         ok_callback = function() self:installUpdate() end,
+        cancel_callback = function()
+            self.state:saveSetting("update_snoozed_at", os.time())
+            self.state:flush()
+        end,
     })
 end
 

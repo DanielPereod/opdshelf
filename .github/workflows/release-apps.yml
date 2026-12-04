@@ -99,6 +99,15 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../opdshelf.apk
 
+      # The app asks its server for this file to know when to offer an update.
+      # Without the release key the APK is the separate "OPDShelf test" app.
+      - name: Version file
+        run: |
+          package=io.github.danielpereod.opdshelf
+          [ -n "${ANDROID_KEYSTORE:-}" ] || package="$package.test"
+          jq -n --argjson version "$APP_VERSION_CODE" --arg name "$APP_VERSION_NAME" --arg package "$package" \
+            '{version: $version, name: $name, package: $package}' > opdshelf.apk.json
+
       - name: Wait for the CI of this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,4 +116,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/publish-release.sh "android-$CHANNEL" "OPDShelf for Android" opdshelf.apk
+        run: .github/scripts/publish-release.sh "android-$CHANNEL" "OPDShelf for Android" opdshelf.apk opdshelf.apk.json

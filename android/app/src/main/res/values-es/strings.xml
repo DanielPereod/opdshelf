@@ -375,4 +375,17 @@
     <string name="error_read_only">La carpeta de la biblioteca en el servidor es de solo lectura.</string>
     <string name="empty_articles">Aún no hay artículos</string>
     <string name="empty_articles_text">Comparte una página web desde el navegador con OPDShelf para guardarla aquí, lista para leer sin menús ni anuncios.</string>
+    <string name="update_title">Nueva versión de OPDShelf</string>
+    <string name="update_text">Está disponible la versión %1$s. ¿Descargarla e instalarla ahora?</string>
+    <string name="update_text_unnamed">Hay una versión nueva. ¿Descargarla e instalarla ahora?</string>
+    <string name="update_now">Actualizar</string>
+    <string name="later">Más tarde</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_to">Actualizar a %1$s</string>
+    <string name="update_to_unnamed">Instalar la versión nueva</string>
+    <string name="up_to_date">OPDShelf está al día.</string>
+    <string name="update_failed">No se pudo actualizar: %1$s</string>
+    <string name="update_check_failed">No se pudo buscar actualizaciones: %1$s</string>
+    <string name="update_invalid">El archivo descargado no es una actualización de esta app.</string>
 </resources>

@@ -78,6 +78,7 @@
 
 <script src="/static/vendor/epubjs/jszip.min.js"></script>
 <script src="/static/vendor/epubjs/epub.min.js"></script>
+<script src="/static/reader/steady.js?v={{v}}"></script>
 <script src="/static/reader/xpointer.js?v={{v}}"></script>
 <script src="/static/reader/typography.js?v={{v}}"></script>
 <script src="/static/app/notes.js?v={{v}}"></script>
@@ -101,6 +102,7 @@
     const book = ePub(url, { openAs: 'epub' });
     // Two pages side by side from 600px, so wide margins keep the spread
     const rendition = book.renderTo('viewer', { width: '100%', height: '100%', spread: 'auto', minSpreadWidth: 600 });
+    const steady = ReaderSteady.steady(rendition);
 
     // The page colour goes in one style sheet of each page, rewritten when it
     // changes. (epub.js's themes add a sheet per colour and never take one out,
@@ -147,7 +149,7 @@
     });
 
     let fontSize = parseInt(storeGet('opdshelf:fontsize') || '100', 10);
-    const applyFont = () => { rendition.themes.fontSize(fontSize + '%'); storeSet('opdshelf:fontsize', fontSize); };
+    const applyFont = () => { rendition.themes.fontSize(fontSize + '%'); storeSet('opdshelf:fontsize', fontSize); steady.relayout(); };
     applyFont();
     document.getElementById('smaller').onclick = () => { fontSize = Math.max(60, fontSize - 10); applyFont(); };
     document.getElementById('larger').onclick = () => { fontSize = Math.min(250, fontSize + 10); applyFont(); };
@@ -174,6 +176,7 @@
       ].join('\n');
       document.getElementById('viewer').style.setProperty('--page-margin', (s.margin * 100) + '%');
       rendition.getContents().forEach(injectTypo);
+      steady.relayout();
       requestAnimationFrame(() => { if (rendition.manager) rendition.resize(); });
     });
 
@@ -187,6 +190,9 @@
     }
     showToc(wide.matches && storeGet('opdshelf:toc') !== '0');
     document.getElementById('tocBtn').onclick = () => showToc(toc.hidden);
+    // Narrowed to a phone's width the contents would cover the page: they close,
+    // and come back beside it if they were there when it widens again
+    wide.addEventListener('change', () => showToc(wide.matches && storeGet('opdshelf:toc') !== '0'));
     // Contents or bookmarks, in the same panel
     const tabs = [document.getElementById('tocTab'), document.getElementById('bookmarkTab')];
     function showTab(tab, focus) {

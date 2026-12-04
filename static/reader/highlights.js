@@ -134,23 +134,22 @@
       count.hidden = !n;
     }
 
-    // epub.js draws the marks from where the words are when a chapter is shown, and only
-    // again if its width changes. After a resize (opening or closing a panel) the chapter
-    // is shown anew and its pictures and fonts load later, moving the words under the
-    // marks: draw them again whenever the chapter's layout changes
+    // epub.js draws the marks when a chapter is put on screen, before the page's
+    // own style sheets (paper, typography, text size) are added, and only again
+    // if the page's width changes. Pictures and fonts that load later move the
+    // words too. Draw them again as soon as the layout changes: a ResizeObserver
+    // runs after the layout and before the next frame is painted, so the marks
+    // never show where the words were
     function follow(view, contents) {
       const doc = contents.document;
-      let timer = 0;
-      const again = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { if (view.pane && view.contents) view.pane.render(); }, 50);
-      };
+      const again = () => { if (view.pane && view.contents) view.pane.render(); };
       doc.addEventListener('load', again, true);
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', again);
       const Watch = contents.window && contents.window.ResizeObserver;
       if (Watch && doc.body) {
         const watch = new Watch(again);
-        doc.body.querySelectorAll('img, svg, video, object').forEach((el) => watch.observe(el));
+        watch.observe(doc.body);
+        doc.body.querySelectorAll('img, svg, video, object, iframe').forEach((el) => watch.observe(el));
       }
       again();
     }
@@ -311,6 +310,15 @@
       }, 300);
     });
     rendition.on('relocated', () => { if (!dialog.open) clearSelection(); });
+    // Escape lets go of the selected words
+    const onEscape = (e) => {
+      if (e.key !== 'Escape' || !selection || dialog.open) return;
+      if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
+      clearSelection();
+      e.stopImmediatePropagation();
+    };
+    document.addEventListener('keydown', onEscape, true);
+    rendition.on('keydown', onEscape);
 
     // ------------------------------------------------------------ note dialog
 
@@ -357,6 +365,16 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) document.getElementById('noteForm').requestSubmit();
     });
     document.getElementById('noteCancel').onclick = () => { editing = null; dialog.close(); };
+    // A click on the dimmed page closes the dialog, unless a note was written
+    // in it (a click that started inside, selecting its text, does not count)
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = e.target === dialog; });
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog || !pressedOutside || !editing) return;
+      if (text.value.trim() !== (editing.note || '').trim()) return;
+      editing = null;
+      dialog.close();
+    });
     del.onclick = () => {
       if (!editing) return;
       const gone = notes.remove(editing.id);

@@ -1641,9 +1641,25 @@ dialog::backdrop {
   padding: 0 var(--sp-4);
   border-top: 1px solid var(--line);
   background: var(--pane);
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+
+/* The chapter's name gives way to the bar, cut with an ellipsis */
+.reader-foot > #chapter {
+  flex: 0 1 auto;
+  max-width: 40%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-foot > #progress {
+  min-width: 4ch;
+  text-align: right;
 }
 
 .track {

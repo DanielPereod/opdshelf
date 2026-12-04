@@ -67,7 +67,10 @@ jobs:
           name: opdshelf-android
           path: android/app/build/outputs/apk/release/app-release.apk
 
+  # Pull requests only: on main and beta the image is built anyway, by
+  # docker-publish.yml, and a second build here held up the publishing
   docker:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

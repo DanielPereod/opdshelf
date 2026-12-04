@@ -51,6 +51,7 @@ pub async fn get_progress(State(state): State<AppState>, Path(document): Path<St
         "document": document,
         "current": current,
         "history": state.progress.history(&document),
+        "point": state.progress.point(&document),
         "mark": mark,
         "status": status.map(|(s, _)| s.as_str()),
         "status_at": status.map(|(_, at)| at),

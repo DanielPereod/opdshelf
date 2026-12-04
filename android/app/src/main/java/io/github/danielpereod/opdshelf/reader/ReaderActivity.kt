@@ -97,6 +97,7 @@ class ReaderActivity : AppCompatActivity() {
         /** A highlight to open the book at. */
         const val EXTRA_ANNOTATION = "annotation"
         private const val HIGHLIGHTS = "highlights"
+        private const val READ_POINT = "read-point"
         private const val HIGHLIGHT_ITEM = 3
         private const val NOTE_ITEM = 4
         private const val TAG = "navigator"
@@ -198,6 +199,7 @@ class ReaderActivity : AppCompatActivity() {
                 initialPreferences = epubPreferences(),
                 configuration = EpubNavigatorFragment.Configuration {
                     selectionActionModeCallback = selectionCallback
+                    decorationTemplates = decorationTemplates.copy().apply { set(ReadPointStyle::class, ReadPointStyle.template()) }
                 },
             )
             Kind.PDF -> PdfNavigatorFactory(pub, PdfiumEngineProvider()).createFragmentFactory(initialLocator = initial)
@@ -247,7 +249,9 @@ class ReaderActivity : AppCompatActivity() {
             }
         }
 
-        if (xpointerStart != null) goToXPointer(pub, xpointerStart, highlight = xpointerStart.manual && start.fromDevice != null)
+        if (xpointerStart != null) goToXPointer(pub, xpointerStart)
+        watchReadPoint()
+        showReadPoint(start.point)
         start.fromDevice?.let {
             Snackbar.make(root, getString(R.string.continuing_from, it), Snackbar.LENGTH_LONG).show()
         }
@@ -390,7 +394,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun linkOf(pub: Publication, xpointer: String) =
         pub.readingOrder.getOrNull(spine.readingOrderIndex(spineIndex(xpointer)))
 
-    private suspend fun goToXPointer(pub: Publication, position: Position, highlight: Boolean) {
+    private suspend fun goToXPointer(pub: Publication, position: Position) {
         val epub = navigator as? EpubNavigatorFragment ?: return
         val link = linkOf(pub, position.progress) ?: return
         withTimeoutOrNull(5000) { epub.currentLocator.first { it.href == link.url() } } ?: return
@@ -405,10 +409,6 @@ class ReaderActivity : AppCompatActivity() {
                 locations = Locator.Locations(progression = progression),
             )
         )
-        if (highlight) {
-            delay(500)
-            js("OPDShelf.highlight(${quote(position.progress)}, ${contextJson(position.context)})")
-        }
     }
 
     /** The page on screen now, and the last one saved: the debounce below can still be waiting when the reader closes. */
@@ -527,10 +527,54 @@ class ReaderActivity : AppCompatActivity() {
             manual = true,
         )
         app.sync.save(book.document, position, locator.toJSON().toString(), now = true)
+        showReadPoint(app.store.point(book.document))
         // Kept until reading moves on, like KOReader does
         baseline = epub.currentLocator.value
         dismissHint()
         Snackbar.make(root, R.string.last_position_set, Snackbar.LENGTH_LONG).show()
+    }
+
+    // -----------------------------------------------------------------------
+    // The last point set by hand, marked in the text until another one replaces it
+
+    private var readPoint: Position? = null
+
+    private suspend fun showReadPoint(point: Position?) {
+        val nav = navigator as? EpubNavigatorFragment ?: return
+        val pub = publication ?: return
+        val manual = point?.takeIf { it.manual }
+        readPoint = manual
+        val text = manual?.let { readPointText(it) }
+        val link = manual?.let { linkOf(pub, it.progress) }
+        val decoration = if (manual != null && text != null && link != null) {
+            org.readium.r2.navigator.Decoration(
+                id = "read-point",
+                locator = Locator(
+                    href = link.url(),
+                    mediaType = link.mediaType ?: MediaType.XHTML,
+                    locations = Locator.Locations(totalProgression = manual.percentage),
+                    text = Locator.Text(before = text.first, highlight = text.second, after = text.third),
+                ),
+                style = ReadPointStyle(),
+            )
+        } else null
+        nav.applyDecorations(listOfNotNull(decoration), READ_POINT)
+    }
+
+    /** Tapping the point says when and where it was set. */
+    private fun watchReadPoint() {
+        (navigator as? org.readium.r2.navigator.DecorableNavigator)?.addDecorationListener(
+            READ_POINT,
+            object : org.readium.r2.navigator.DecorableNavigator.Listener {
+                override fun onDecorationActivated(event: org.readium.r2.navigator.DecorableNavigator.OnActivatedEvent): Boolean {
+                    val point = readPoint ?: return false
+                    val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(point.timestamp * 1000))
+                    Snackbar.make(root, getString(R.string.read_point_info, point.device.ifEmpty { "?" }, time), Snackbar.LENGTH_LONG).show()
+                    return true
+                }
+            },
+        )
     }
 
     private suspend fun copySelection() {

@@ -20,6 +20,7 @@
     <string name="continuing_from">Continuando desde %1$s</string>
     <string name="set_last_position">Marcar como último punto</string>
     <string name="last_position_set">Último punto marcado. Los otros dispositivos abrirán el libro aquí.</string>
+    <string name="read_point_info">Tu último punto, marcado en %1$s (%2$s)</string>
     <string name="text_smaller">Texto más pequeño</string>
     <string name="text_larger">Texto más grande</string>
     <string name="theme">Tema</string>

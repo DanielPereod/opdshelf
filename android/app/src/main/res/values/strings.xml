@@ -21,6 +21,7 @@
     <string name="continuing_from">Continuing from %1$s</string>
     <string name="set_last_position">Set as last position</string>
     <string name="last_position_set">Last position set. Other devices will open the book here.</string>
+    <string name="read_point_info">Your last point, set on %1$s (%2$s)</string>
     <string name="text_smaller">Smaller text</string>
     <string name="text_larger">Larger text</string>
     <string name="theme">Theme</string>

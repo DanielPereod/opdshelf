@@ -102,6 +102,11 @@ class LocalStore(private val dir: File) {
 
     private val statsFile = File(dir, "stats.json")
 
+    private val pointsFile = File(dir, "points.json")
+    private val pointsSerializer = MapSerializer(String.serializer(), Position.serializer())
+    /** The last point set by hand in each book (by document id), to mark it in the text offline too. */
+    private var points: Map<String, Position> = read(pointsFile, pointsSerializer) ?: emptyMap()
+
     init {
         migrateMarks()
     }
@@ -279,6 +284,16 @@ class LocalStore(private val dir: File) {
     fun savePosition(document: String, position: LocalPosition) {
         positions = positions + (document to position)
         write(positionsFile, positionsSerializer, positions)
+    }
+
+    @Synchronized
+    fun point(document: String): Position? = points[document]
+
+    @Synchronized
+    fun savePoint(document: String, point: Position) {
+        if (points[document] == point) return
+        points = points + (document to point)
+        write(pointsFile, pointsSerializer, points)
     }
 
     /** Marks a position as sent, unless a newer one was saved meanwhile. */

@@ -195,5 +195,55 @@
     return strip(contextAt(doc, point.node, point.offset).after).startsWith(expected.slice(0, 8));
   }
 
-  window.XPointer = { fromNode, resolve, spineIndex, contextAt, find, matches };
+  // The text position under a point of the screen, in the coordinates of the document's window
+  function caretAt(doc, x, y) {
+    if (doc.caretRangeFromPoint) {
+      const r = doc.caretRangeFromPoint(x, y);
+      return r ? { node: r.startContainer, offset: r.startOffset } : null;
+    }
+    if (doc.caretPositionFromPoint) {
+      const p = doc.caretPositionFromPoint(x, y);
+      return p ? { node: p.offsetNode, offset: p.offset } : null;
+    }
+    return null;
+  }
+
+  // Moves a point in a text to the start (-1) or the end (1) of the word it falls on;
+  // between words, to the word that follows (start) or comes before (end)
+  function wordEdge(point, way) {
+    const node = point.node;
+    if (!node || node.nodeType !== 3) return point;
+    const data = node.data;
+    let i = Math.min(point.offset, data.length);
+    const word = (k) => k >= 0 && k < data.length && !isSpace(data[k]);
+    if (way > 0) {
+      if (!word(i - 1)) while (i < data.length && !word(i)) i++;
+      while (word(i)) i++;
+    } else {
+      if (!word(i)) while (i > 0 && !word(i - 1)) i--;
+      while (word(i - 1)) i--;
+    }
+    return { node, offset: i };
+  }
+
+  // A highlight that goes on to another page, as KOReader does it: from a selection
+  // (anchor, with its start and end) to the word tapped later (point), on either side.
+  // Returns the start and end of the whole passage, in whole words, or null.
+  function span(doc, anchor, point) {
+    if (!anchor || !anchor.start || !anchor.end || !point || !point.node) return null;
+    const at = doc.createRange();
+    try {
+      at.setStart(anchor.start.node, anchor.start.offset);
+      if (at.comparePoint(point.node, point.offset) < 0) {
+        return { start: wordEdge(point, -1), end: anchor.end };
+      }
+      const end = wordEdge(point, 1);
+      at.setStart(anchor.end.node, anchor.end.offset);
+      return { start: anchor.start, end: at.comparePoint(end.node, end.offset) < 0 ? anchor.end : end };
+    } catch {
+      return null;
+    }
+  }
+
+  window.XPointer = { fromNode, resolve, spineIndex, contextAt, find, matches, caretAt, span };
 })();

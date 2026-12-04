@@ -3557,6 +3557,17 @@ a.top-book:hover {
   display: none;
 }
 
+/* While a highlight goes on to another page: says how to end it */
+.extend-bar {
+  gap: var(--sp-3);
+  width: max-content;
+  font-size: var(--fs-sm);
+}
+
+.extend-bar span {
+  white-space: normal;
+}
+
 .sel-action {
   display: inline-flex;
   align-items: center;

@@ -82,6 +82,9 @@ private data class SelectedRange(
 @Serializable
 private data class Point(val progress: String, val context: PositionContext = PositionContext())
 
+/** Where a highlight that goes on to another page starts: the selection it began with. */
+private data class ExtendStart(val range: SelectedRange, val spine: Int, val percentage: Double)
+
 private enum class Kind { EPUB, PDF, IMAGES }
 
 /**
@@ -103,6 +106,7 @@ class ReaderActivity : AppCompatActivity() {
         private const val TAG = "navigator"
         private const val MARK_ITEM = 1
         private const val COPY_ITEM = 2
+        private const val EXTEND_ITEM = 5
     }
 
     private lateinit var book: LocalBook
@@ -114,6 +118,8 @@ class ReaderActivity : AppCompatActivity() {
     private var spine = Spine.SAME
     private var navigator: VisualNavigator? = null
     private var scripts: String? = null
+    /** Set while a highlight is being taken on to another page, until the word where it ends is tapped. */
+    private var extendFrom: ExtendStart? = null
 
     /** Positions are saved only once reading moves away from where the book opened. */
     private var ready = false
@@ -154,6 +160,7 @@ class ReaderActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    extendFrom != null -> stopExtending()
                     ui.sheet != null -> ui.sheet = null
                     ui.visible -> showBars(false)
                     else -> finish()
@@ -214,6 +221,15 @@ class ReaderActivity : AppCompatActivity() {
         supportFragmentManager.commitNow { add(container.id, fragmentClass, null, TAG) }
         val nav = supportFragmentManager.findFragmentByTag(TAG) as VisualNavigator
         navigator = nav
+        // Before the page-turning edges: while a highlight goes on to another page, a tap
+        // anywhere marks where it ends (pages turn with a swipe or the volume keys)
+        nav.addInputListener(object : InputListener {
+            override fun onTap(event: TapEvent): Boolean {
+                if (extendFrom == null) return false
+                lifecycleScope.launch { extendTo() }
+                return true
+            }
+        })
         (nav as? OverflowableNavigator)?.let { nav.addInputListener(DirectionalNavigationAdapter(it)) }
         nav.addInputListener(object : InputListener {
             override fun onTap(event: TapEvent): Boolean {
@@ -337,22 +353,67 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private suspend fun highlightSelection(withNote: Boolean) {
-        val epub = navigator as? EpubNavigatorFragment ?: return
-        val selection = epub.currentSelection() ?: return
+        val (range, locator, _) = selectedRange() ?: return
+        saveHighlight(
+            range.copy(text = range.text.ifBlank { locator.text.highlight.orEmpty() }),
+            (locator.locations.totalProgression ?: ui.progression.toDouble()), withNote,
+        )
+    }
+
+    /** The selected text as a highlight, with Readium's locator and the spine number of its chapter. Clears the selection. */
+    private suspend fun selectedRange(): Triple<SelectedRange, Locator, Int>? {
+        val epub = navigator as? EpubNavigatorFragment ?: return null
+        val selection = epub.currentSelection() ?: return null
         val locator = selection.locator
-        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return
-        val range = js("OPDShelf.selectionRange(${spine.spineIndex(index)})")
-            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return
+        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return null
+        val chapter = spine.spineIndex(index)
+        val range = js("OPDShelf.selectionRange($chapter)")
+            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return null
         epub.clearSelection()
+        return Triple(range, locator, chapter)
+    }
+
+    // A highlight that goes on to another page, as in KOReader: select where it starts,
+    // choose "Continue on another page", turn pages and tap the word where it ends
+
+    private suspend fun startExtending() {
+        val (range, locator, chapter) = selectedRange() ?: return
+        extendFrom = ExtendStart(range, chapter, locator.locations.totalProgression ?: ui.progression.toDouble())
+        showBars(false)
+        ui.extending = true
+    }
+
+    private fun stopExtending() {
+        extendFrom = null
+        ui.extending = false
+    }
+
+    private suspend fun extendTo() {
+        val start = extendFrom ?: return
+        val locator = navigator?.currentLocator?.value ?: return
+        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return
+        val chapter = spine.spineIndex(index)
+        if (chapter != start.spine) {
+            Snackbar.make(root, R.string.extend_other_chapter, Snackbar.LENGTH_SHORT).show()
+            return
+        }
+        // A tap away from the text (a margin, a picture) leaves it waiting for another one
+        val range = js("OPDShelf.extendTo(${json.encodeToString(start.range)}, $chapter)")
+            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return
+        stopExtending()
+        saveHighlight(range, start.percentage, withNote = false)
+    }
+
+    private fun saveHighlight(range: SelectedRange, percentage: Double, withNote: Boolean) {
         val annotation = io.github.danielpereod.opdshelf.data.Annotation(
             id = io.github.danielpereod.opdshelf.data.Annotation.newId(),
-            text = range.text.ifBlank { locator.text.highlight.orEmpty() }.take(8000),
+            text = range.text.take(8000),
             color = prefs.getString("highlight_color", "yellow") ?: "yellow",
             pos0 = range.pos0,
             pos1 = range.pos1,
             context = range.context,
             chapter = ui.chapter.orEmpty(),
-            percentage = (locator.locations.totalProgression ?: ui.progression.toDouble()).coerceIn(0.0, 1.0),
+            percentage = percentage.coerceIn(0.0, 1.0),
         )
         if (withNote) {
             ui.editingNew = true
@@ -485,8 +546,9 @@ class ReaderActivity : AppCompatActivity() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             menu.add(Menu.NONE, HIGHLIGHT_ITEM, 0, R.string.highlight)
             menu.add(Menu.NONE, NOTE_ITEM, 1, R.string.add_note)
-            menu.add(Menu.NONE, MARK_ITEM, 2, R.string.set_last_position)
-            menu.add(Menu.NONE, COPY_ITEM, 3, android.R.string.copy)
+            menu.add(Menu.NONE, EXTEND_ITEM, 2, R.string.extend_highlight)
+            menu.add(Menu.NONE, MARK_ITEM, 3, R.string.set_last_position)
+            menu.add(Menu.NONE, COPY_ITEM, 4, android.R.string.copy)
             return true
         }
 
@@ -496,6 +558,10 @@ class ReaderActivity : AppCompatActivity() {
             when (item.itemId) {
                 HIGHLIGHT_ITEM, NOTE_ITEM -> lifecycleScope.launch {
                     highlightSelection(withNote = item.itemId == NOTE_ITEM)
+                    mode.finish()
+                }
+                EXTEND_ITEM -> lifecycleScope.launch {
+                    startExtending()
                     mode.finish()
                 }
                 MARK_ITEM -> lifecycleScope.launch {
@@ -675,6 +741,8 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         override fun dismissHint() = this@ReaderActivity.dismissHint()
+
+        override fun cancelExtending() = stopExtending()
 
         override fun toggleBookmark() {
             val locator = navigator?.currentLocator?.value ?: return

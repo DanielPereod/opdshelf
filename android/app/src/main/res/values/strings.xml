@@ -244,6 +244,9 @@
     <string name="delete_highlight">Delete highlight</string>
     <string name="highlight_deleted">Highlight deleted</string>
     <string name="highlight_added">Highlighted</string>
+    <string name="extend_highlight">Continue on another page</string>
+    <string name="extend_hint">Turn the page and tap the word where the highlight ends</string>
+    <string name="extend_other_chapter">A highlight can\'t go on into another chapter</string>
     <string name="share_highlights">Share highlights</string>
     <string name="search_highlights">Search highlights and notes</string>
     <string name="with_note">With a note</string>

@@ -160,6 +160,8 @@ class ReaderUi {
     var editingNew by mutableStateOf(false)
     /** Which tab the contents sheet opens on: 0 contents, 1 bookmarks, 2 highlights. */
     var contentsTab by mutableStateOf<Int?>(null)
+    /** Whether a highlight is waiting for the word where it ends, on another page. */
+    var extending by mutableStateOf(false)
 
     enum class Sheet { Toc, Text, Search }
 }
@@ -180,6 +182,7 @@ interface ReaderActions {
     fun save(annotation: io.github.danielpereod.opdshelf.data.Annotation) {}
     fun delete(annotation: io.github.danielpereod.opdshelf.data.Annotation) {}
     fun shareAnnotations() {}
+    fun cancelExtending() {}
 }
 
 /** Controls over the book: shown and hidden with a tap in the middle of the page. */
@@ -198,9 +201,14 @@ fun ReaderOverlay(ui: ReaderUi, actions: ReaderActions) {
         ) { BottomBar(ui, actions) }
 
         AnimatedVisibility(
-            ui.showHint && !ui.visible, enter = fadeIn(), exit = fadeOut(),
+            ui.showHint && !ui.visible && !ui.extending, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) { MarkHint(actions) }
+
+        AnimatedVisibility(
+            ui.extending, enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) { ExtendBar(actions) }
     }
 
     when (ui.sheet) {
@@ -342,6 +350,24 @@ private fun MarkHint(actions: ReaderActions) {
         Text(stringResource(R.string.mark_hint), color = shelf.inverse, fontSize = TextSize.label, lineHeight = 20.sp, modifier = Modifier.weight(1f))
         IconButton(onClick = actions::dismissHint) {
             Icon(Icons.Outlined.Close, stringResource(R.string.got_it), tint = shelf.inverse)
+        }
+    }
+}
+
+/** While a highlight goes on to another page: how to end it, and a way out. */
+@Composable
+private fun ExtendBar(actions: ReaderActions) {
+    Row(
+        Modifier.navigationBarsPadding().padding(Space.l).widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(shelf.fg).padding(start = Space.l, top = Space.xs, bottom = Space.xs, end = Space.xs)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.FormatQuote, null, tint = shelf.inverse, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(R.string.extend_hint), color = shelf.inverse, fontSize = TextSize.label, lineHeight = 20.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = actions::cancelExtending) {
+            Text(stringResource(R.string.cancel), color = shelf.inverse, fontWeight = FontWeight.SemiBold)
         }
     }
 }

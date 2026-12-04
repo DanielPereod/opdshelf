@@ -23,8 +23,14 @@
   <button type="button" id="next" class="page-turn next" title="{{t "Next page"}}" aria-label="{{t "Next page"}}"><i class="fas fa-chevron-right"></i></button>
   <div id="selBar" class="sel-bar" role="toolbar" aria-label="{{t "Selected text"}}" hidden>
     <button type="button" id="selNote" class="sel-action"><i class="far fa-note-sticky"></i><span>{{t "Note"}}</span></button>
+    <button type="button" id="selExtend" class="sel-action" title="{{t "Continue on another page"}}" aria-label="{{t "Continue on another page"}}"><i class="fas fa-angles-right"></i></button>
     <button type="button" id="selCopy" class="sel-action" title="{{t "Copy"}}" aria-label="{{t "Copy"}}"><i class="far fa-copy"></i></button>
     <button type="button" id="markBtn" class="sel-action" title="{{t "Set as last position"}}"><i class="fas fa-location-dot"></i><span>{{t "Last position"}}</span></button>
+  </div>
+  <div id="extendBar" class="sel-bar extend-bar" role="status" hidden>
+    <i class="fas fa-highlighter" aria-hidden="true"></i>
+    <span>{{t "Turn the page and tap the word where the highlight ends"}}</span>
+    <button type="button" id="extendCancel" class="sel-action">{{t "Cancel"}}</button>
   </div>
   <aside class="notes-panel" id="notesPanel" aria-label="{{t "Highlights and notes"}}" hidden>
     <header>

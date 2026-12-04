@@ -243,12 +243,67 @@
       clearSelection();
     };
 
-    rendition.on('selected', (cfiRange, contents) => {
+    function showBar(cfiRange, contents) {
       selection = { cfiRange, contents };
       colors.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === (storeGet('opdshelf:hl-color') || 'yellow')));
       bar.hidden = false;
-    });
-    rendition.on('click', () => {
+    }
+    rendition.on('selected', (cfiRange, contents) => { if (!extending) showBar(cfiRange, contents); });
+
+    // ------------------------------------------------------------ across pages
+    // As in KOReader: select where the highlight starts, choose "Continue on another
+    // page", turn pages and tap the word where it ends. The whole passage is then
+    // selected, with the usual bar to highlight it, add a note or copy it.
+
+    const extendBar = document.getElementById('extendBar');
+    let extending = null; // { cfi, index }: the selection it starts from
+
+    function stopExtending() {
+      extending = null;
+      extendBar.hidden = true;
+    }
+
+    document.getElementById('selExtend').onclick = () => {
+      if (!selection) return;
+      const started = { cfi: selection.cfiRange, index: selection.contents.sectionIndex };
+      clearSelection();
+      extending = started;
+      extendBar.hidden = false;
+    };
+    document.getElementById('extendCancel').onclick = stopExtending;
+    const escape = (e) => { if (e.key === 'Escape' && extending) stopExtending(); };
+    document.addEventListener('keydown', escape);
+    rendition.on('keydown', escape);
+
+    function extendTo(e, contents) {
+      if (contents.sectionIndex !== extending.index) {
+        ReaderSync.toast(t('A highlight cannot go on into another chapter'));
+        return;
+      }
+      let from = null;
+      try { from = contents.range(extending.cfi); } catch { }
+      const point = XPointer.caretAt(contents.document, e.clientX, e.clientY);
+      const ends = from && XPointer.span(contents.document, {
+        start: { node: from.startContainer, offset: from.startOffset },
+        end: { node: from.endContainer, offset: from.endOffset },
+      }, point);
+      if (!ends) return;
+      stopExtending();
+      const range = contents.document.createRange();
+      range.setStart(ends.start.node, ends.start.offset);
+      range.setEnd(ends.end.node, ends.end.offset);
+      // Selected like any other text, so what is on this page shows as selected
+      const s = contents.window.getSelection();
+      s.removeAllRanges();
+      s.addRange(range);
+      showBar(contents.cfiFromRange(range), contents);
+    }
+
+    rendition.on('click', (e, contents) => {
+      if (extending && e && contents) {
+        extendTo(e, contents);
+        return;
+      }
       if (!selection) return;
       setTimeout(() => {
         const s = selection && selection.contents.window.getSelection();

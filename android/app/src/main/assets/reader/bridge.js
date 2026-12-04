@@ -61,7 +61,10 @@
   function selectionRange(spine) {
     const s = window.getSelection();
     if (!s || s.rangeCount === 0) return null;
-    const range = s.getRangeAt(0);
+    return rangeResult(s.getRangeAt(0), spine);
+  }
+
+  function rangeResult(range, spine) {
     if (range.collapsed) return null;
     const pos0 = XPointer.fromNode(range.startContainer, range.startOffset, spine);
     const pos1 = XPointer.fromNode(range.endContainer, range.endOffset, spine);
@@ -69,12 +72,38 @@
     return {
       pos0,
       pos1,
-      text: s.toString().replace(/\s+/g, ' ').trim().slice(0, 8000),
+      text: range.toString().replace(/\s+/g, ' ').trim().slice(0, 8000),
       context: {
         before: XPointer.contextAt(document, range.startContainer, range.startOffset).before || '',
         after: XPointer.contextAt(document, range.endContainer, range.endOffset).after || '',
       },
     };
+  }
+
+  // Where the page was last tapped: Readium tells the app about a tap, but not where in the text
+  let lastTap = null;
+  const noteTap = (e) => { lastTap = { x: e.clientX, y: e.clientY, at: Date.now() }; };
+  window.addEventListener('pointerup', noteTap, true);
+  window.addEventListener('click', noteTap, true);
+
+  // A highlight that goes on to another page (as in KOReader): from the selection it started
+  // with (its xpointers) to the word just tapped, in this chapter
+  function extendTo(start, spine) {
+    if (!lastTap || Date.now() - lastTap.at > 3000) return null;
+    const from = XPointer.resolve(start.pos0, document);
+    const to = XPointer.resolve(start.pos1, document);
+    const point = XPointer.caretAt(document, lastTap.x, lastTap.y);
+    lastTap = null;
+    const ends = from && to && XPointer.span(document, { start: from, end: to }, point);
+    if (!ends) return null;
+    const range = document.createRange();
+    try {
+      range.setStart(ends.start.node, ends.start.offset);
+      range.setEnd(ends.end.node, ends.end.offset);
+    } catch {
+      return null;
+    }
+    return rangeResult(range, spine);
   }
 
   // Where an xpointer is, falling back to the saved text around it
@@ -175,5 +204,5 @@
     }, true);
   })();
 
-  window.OPDShelf = { firstVisible, selection, selectionRange, progression, highlight };
+  window.OPDShelf = { firstVisible, selection, selectionRange, extendTo, progression, highlight };
 })();

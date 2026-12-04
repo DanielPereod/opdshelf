@@ -6,8 +6,8 @@ set -euo pipefail
 
 : "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}"
 
-# Up to 90 minutes, looking every 30 seconds
-for _ in $(seq 1 180); do
+# Up to 90 minutes, looking every 15 seconds
+for _ in $(seq 1 360); do
   run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push \
     --json status,conclusion,url --limit 1 --jq '.[0] // empty')
   if [ -n "$run" ]; then
@@ -23,7 +23,7 @@ for _ in $(seq 1 180); do
       exit 1
     fi
   fi
-  sleep 30
+  sleep 15
 done
 echo "::error::Gave up waiting for the CI of $GITHUB_SHA. Nothing is published."
 exit 1

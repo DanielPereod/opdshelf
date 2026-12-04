@@ -12,6 +12,7 @@
 - Mark a book as finished by hand, from the menu or its details. The mark is sent to the server (later, if offline), so the book is finished in the web panel too; books marked as read or unread in the panel follow on the phone. The newest mark wins.
 - **Statistics**: time read today, the streak of days, the last 30 days day by day, books finished per month and the most read books, from the reading on every device. The last numbers fetched are shown offline.
 - **KOReader**: the app's Settings point to the OPDShelf plugin for KOReader, downloaded from the web panel (Settings › Apps and connections).
+- **Updates**: when the server's channel (stable or beta) has a newer version, the app offers it once in a while, downloads it from the server and opens Android's installer (the first time Android asks to allow installing apps from OPDShelf). **Later** leaves it alone for three days; **Settings → About** always shows the update or a **Check for updates** button. A copy of the APK in `DATA_DIR/apps` is only offered if `opdshelf.apk.json` next to it gives its version (`{"version": 1745123, "name": "…"}`).
 - Works with large fonts (up to 200 %), in landscape and on tablets, and follows the system theme or a chosen one.
 - EPUB positions are KOReader xpointers, worked out with the same script as the web reader.
 

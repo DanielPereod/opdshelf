@@ -341,6 +341,14 @@ class Api(private val settings: Settings) {
         }
     }
 
+    /** The versions of the apps the server offers, to update this one. */
+    suspend fun versions(): AppVersions = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(url("/apps/versions.json")).build()).execute().use {
+            if (!it.isSuccessful) throw HttpError(it.code, "${it.code} ${it.message}")
+            json.decodeFromString(AppVersions.serializer(), it.body!!.string())
+        }
+    }
+
     /** Checks the address and login. */
     suspend fun check() {
         feed(url("/"))

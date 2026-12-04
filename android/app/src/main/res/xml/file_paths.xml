@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Updates of the app, downloaded from the server -->
+    <cache-path name="updates" path="updates/" />
+</paths>

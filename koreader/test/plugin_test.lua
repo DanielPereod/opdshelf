@@ -538,6 +538,18 @@ check(last().url == "http://new.example/apps/versions.json" and shown[#shown].te
 respond(200, { koreader = { version = 202602020000 } })
 q:checkForUpdate(false)
 check(shown[#shown].kind == "confirm" and shown[#shown].text:find("2026-02-02 00:00", 1, true), "offers a newer version")
+shown[#shown].cancel_callback()
+local asked = #shown
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(false)
+check(#shown == asked, "after Later, the next starts do not ask again")
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(true)
+check(#shown == asked + 1 and shown[#shown].kind == "confirm", "but the menu still offers it")
+state():saveSetting("update_snoozed_at", os.time() - 4 * 24 * 3600)
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(false)
+check(#shown == asked + 2 and shown[#shown].kind == "confirm", "and a few days later it asks again")
 
 local fs = {
     exists = exists,

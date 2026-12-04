@@ -376,4 +376,17 @@
     <string name="error_read_only">The library folder on the server is read-only.</string>
     <string name="empty_articles">No articles yet</string>
     <string name="empty_articles_text">Share a web page from your browser to OPDShelf to save it here, ready to read without menus or ads.</string>
+    <string name="update_title">New version of OPDShelf</string>
+    <string name="update_text">Version %1$s is available. Download and install it now?</string>
+    <string name="update_text_unnamed">A new version is available. Download and install it now?</string>
+    <string name="update_now">Update</string>
+    <string name="later">Later</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_to_unnamed">Install the new version</string>
+    <string name="up_to_date">OPDShelf is up to date.</string>
+    <string name="update_failed">The update failed: %1$s</string>
+    <string name="update_check_failed">Cannot look for updates: %1$s</string>
+    <string name="update_invalid">The downloaded file is not an update of this app.</string>
 </resources>

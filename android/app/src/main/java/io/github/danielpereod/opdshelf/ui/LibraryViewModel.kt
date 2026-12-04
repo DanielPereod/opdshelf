@@ -72,6 +72,17 @@ data class Notice(
     val retry: Entry? = null,
 )
 
+/**
+ * A newer version of the app on the server: [ask] shows the dialog offering it, and
+ * [progress] (0 to 1) says how far its download went while it downloads.
+ */
+data class UpdateState(
+    val offer: io.github.danielpereod.opdshelf.data.OfferedApp? = null,
+    val ask: Boolean = false,
+    val progress: Float? = null,
+    val checking: Boolean = false,
+)
+
 /** A file chosen on this device to add to the server. */
 data class UploadFile(
     val uri: android.net.Uri,
@@ -628,6 +639,78 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun syncNow() {
         viewModelScope.launch { app.sync.flush() }
+    }
+
+    // -----------------------------------------------------------------------
+    // Updates of the app, from the server's channel
+
+    private val _update = MutableStateFlow(UpdateState())
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+    private var updateJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Asks the server for a newer version: on its own at most every few hours, and offering it
+     * unless "Later" was pressed in the last days; [manual] (from Settings) always asks and says
+     * when there is none.
+     */
+    fun checkForUpdate(manual: Boolean = false) {
+        val settings = app.settings
+        if (!settings.isConfigured || updateJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        if (!manual && now - settings.updateCheckedAt in 0 until io.github.danielpereod.opdshelf.data.UPDATE_CHECK_EVERY_MS) return
+        updateJob = viewModelScope.launch {
+            _update.update { it.copy(checking = manual) }
+            try {
+                val offered = app.api.versions().android
+                settings.updateCheckedAt = now
+                val newer = io.github.danielpereod.opdshelf.data.isNewer(
+                    offered, io.github.danielpereod.opdshelf.BuildConfig.VERSION_CODE.toLong(), text.packageName,
+                )
+                val ask = newer && (manual || io.github.danielpereod.opdshelf.data.shouldAsk(settings.updateSnoozedAt, now))
+                _update.value = UpdateState(offer = offered.takeIf { newer }, ask = ask)
+                if (manual && !newer) _messages.value = Notice(text.getString(R.string.up_to_date))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _update.update { it.copy(checking = false) }
+                if (manual) _messages.value = Notice(text.getString(R.string.update_check_failed, text.describe(e)))
+            }
+        }
+    }
+
+    /** "Later": not asked again on its own for a few days; Settings still offers it. */
+    fun updateLater() {
+        app.settings.updateSnoozedAt = System.currentTimeMillis()
+        _update.update { it.copy(ask = false) }
+    }
+
+    /** Downloads the new version from the server and hands it to the system installer. */
+    fun startUpdate() {
+        if (_update.value.progress != null) return
+        updateJob?.cancel()
+        _update.update { it.copy(ask = false, progress = 0f, checking = false) }
+        updateJob = viewModelScope.launch {
+            try {
+                val file = io.github.danielpereod.opdshelf.data.updateFile(text)
+                app.api.download(app.api.url("/apps/opdshelf.apk"), file) { p -> _update.update { it.copy(progress = p) } }
+                _update.update { it.copy(progress = null) }
+                if (!io.github.danielpereod.opdshelf.data.installUpdate(text, file)) {
+                    file.delete()
+                    _messages.value = Notice(text.getString(R.string.update_invalid))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _update.update { it.copy(progress = null) }
+                throw e
+            } catch (e: Exception) {
+                _update.update { it.copy(progress = null) }
+                _messages.value = Notice(text.getString(R.string.update_failed, text.describe(e)))
+            }
+        }
+    }
+
+    fun cancelUpdate() {
+        updateJob?.cancel()
+        _update.update { it.copy(progress = null) }
     }
 
     fun messageShown() {

@@ -57,6 +57,7 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
     val settings = context.app.settings
     val status by library.syncStatus.collectAsState()
     val books by library.books.collectAsState()
+    val update by library.update.collectAsState()
     var device by remember { mutableStateOf(settings.deviceName) }
     var editServer by remember { mutableStateOf(!settings.isConfigured) }
     var confirmDisconnect by remember { mutableStateOf(false) }
@@ -145,6 +146,34 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
 
             SectionTitle(stringResource(R.string.settings_about), Modifier.padding(top = Space.xxl))
             InfoRow(stringResource(R.string.version), BuildConfig.VERSION_NAME)
+            if (settings.isConfigured) {
+                // A newer version found earlier is installed from here, also after "Later"
+                val offer = update.offer
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(enabled = !update.checking && update.progress == null, role = androidx.compose.ui.semantics.Role.Button) {
+                            if (offer != null) library.startUpdate() else library.checkForUpdate(manual = true)
+                        }
+                        .padding(vertical = Space.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val label = when {
+                        offer == null -> stringResource(R.string.update_check)
+                        offer.name.isNotEmpty() -> stringResource(R.string.update_to, offer.name)
+                        else -> stringResource(R.string.update_to_unnamed)
+                    }
+                    Text(
+                        label, color = shelf.fg, fontSize = TextSize.bodySmall, lineHeight = 20.sp,
+                        fontWeight = if (offer != null) FontWeight.SemiBold else null, modifier = Modifier.weight(1f),
+                    )
+                    if (update.checking) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = shelf.muted, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = shelf.muted, modifier = Modifier.size(20.dp))
+                    }
+                }
+                HorizontalDivider(color = shelf.line)
+            }
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)

@@ -174,9 +174,15 @@ fun Main(library: LibraryViewModel, link: io.github.danielpereod.opdshelf.data.C
     }
     LaunchedEffect(Unit) { library.openRoot() }
     // Back in the app: send what is waiting and read what changed on other devices
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { library.syncNow() }
+    // …and look for a new version of the app now and then
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+        library.syncNow()
+        library.checkForUpdate()
+    }
     val upload by library.upload.collectAsState()
     upload?.let { UploadDialog(it, library) }
+    val update by library.update.collectAsState()
+    UpdateDialog(update, library)
 
     // Predictive back on details and statistics: the page shrinks and slides with the finger before it closes
     var backProgress by remember { mutableStateOf(0f) }

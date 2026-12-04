@@ -31,6 +31,8 @@ pub struct Book {
     pub readable: bool,
     /// Whether the metadata was edited in the admin panel.
     pub edited: bool,
+    /// Whether it is in the articles folder: an article saved from a web address.
+    pub article: bool,
     pub meta: BookMeta,
 }
 
@@ -149,6 +151,16 @@ impl Snapshot {
         hasher.finish()
     }
 
+    /// Every book that is not an article.
+    pub fn library_books(&self) -> Vec<&Book> {
+        self.books.iter().filter(|b| !b.article).collect()
+    }
+
+    /// The articles, apart from the books.
+    pub fn articles(&self) -> Vec<&Book> {
+        self.books.iter().filter(|b| b.article).collect()
+    }
+
     pub fn search(&self, query: &str) -> Vec<&Book> {
         let terms: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
         self.books.iter().filter(|b| b.matches(&terms)).collect()
@@ -179,7 +191,7 @@ impl Snapshot {
 
     pub fn authors(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<&str, usize> = HashMap::new();
-        for author in self.books.iter().flat_map(|b| &b.authors) {
+        for author in self.books.iter().filter(|b| !b.article).flat_map(|b| &b.authors) {
             *counts.entry(author).or_default() += 1;
         }
         let mut authors: Vec<_> = counts.into_iter().map(|(a, c)| (a.to_string(), c)).collect();
@@ -190,7 +202,12 @@ impl Snapshot {
     /// Every series with its number of books, by name.
     pub fn series(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<&str, usize> = HashMap::new();
-        for series in self.books.iter().filter_map(|b| b.meta.series.as_deref()) {
+        for series in self
+            .books
+            .iter()
+            .filter(|b| !b.article)
+            .filter_map(|b| b.meta.series.as_deref())
+        {
             *counts.entry(series).or_default() += 1;
         }
         let mut series: Vec<_> = counts.into_iter().map(|(s, c)| (s.to_string(), c)).collect();
@@ -201,14 +218,14 @@ impl Snapshot {
     pub fn in_series(&self, series: &str) -> Vec<&Book> {
         self.books
             .iter()
-            .filter(|b| b.meta.series.as_deref() == Some(series))
+            .filter(|b| !b.article && b.meta.series.as_deref() == Some(series))
             .collect()
     }
 
     pub fn by_author(&self, author: &str) -> Vec<&Book> {
         self.books
             .iter()
-            .filter(|b| b.authors.iter().any(|a| a == author))
+            .filter(|b| !b.article && b.authors.iter().any(|a| a == author))
             .collect()
     }
 }
@@ -238,6 +255,8 @@ pub struct Library {
     /// Scans finished so far, and when the last one ended and how long it took.
     scans: Arc<std::sync::atomic::AtomicU64>,
     last_scan: Arc<Mutex<Option<(std::time::Instant, std::time::Duration)>>>,
+    /// The folder of the articles, if they have one.
+    articles: Option<Arc<str>>,
 }
 
 /// A scan that took longer than this is not repeated for a while: on a network share a scan can
@@ -261,7 +280,19 @@ impl Library {
             signature: Arc::default(),
             scans: Arc::default(),
             last_scan: Arc::default(),
+            articles: None,
         }
+    }
+
+    /// Books inside `folder` (a path relative to the root) are articles.
+    pub fn with_articles(mut self, folder: &str) -> Self {
+        self.articles = paths::sanitize(folder).map(Arc::from);
+        self
+    }
+
+    /// The folder of the articles, relative to the root.
+    pub fn articles_folder(&self) -> Option<&str> {
+        self.articles.as_deref()
     }
 
     /// A message each time a scan finds the library different from the one before.
@@ -525,6 +556,7 @@ impl Library {
         Book {
             readable: is_readable(rel, &meta),
             edited,
+            article: self.articles.as_deref().is_some_and(|f| paths::is_within(rel, f)),
             path: rel.to_string(),
             folder: paths::parent(rel).to_string(),
             file_name: paths::file_name(rel).to_string(),
@@ -704,6 +736,7 @@ mod tests {
             has_cover: false,
             readable: false,
             edited: false,
+            article: false,
             meta: BookMeta::default(),
         };
         let mut books = vec![book("b 10", 1), book("B 2", 3), book("a", 2)];

@@ -48,7 +48,8 @@ pub fn router(config: Config) -> Router {
             config.books_dir.clone(),
             config.allowed_extensions.clone(),
             Store::open(&config.data_dir),
-        ),
+        )
+        .with_articles(&config.articles_folder),
         auth: Auth::open(&config, &config.data_dir),
         templates: Arc::new(templates::registry()),
         lookup: Lookup::new(&config.openlibrary_url, &config.google_books_url),
@@ -88,6 +89,7 @@ pub fn router(config: Config) -> Router {
     Router::new()
         .route("/", get(opds::root))
         .route("/opds/books", get(opds::books))
+        .route("/opds/articles", get(opds::articles))
         .route("/opds/reading", get(opds::reading))
         .route("/opds/random", get(opds::random))
         .route("/opds/folders", get(opds::folders_root))
@@ -117,6 +119,7 @@ pub fn router(config: Config) -> Router {
         .route("/apps/connect.svg", get(apps::connect_qr))
         .route("/admin/upload", post(upload).layer(DefaultBodyLimit::max(upload_limit)))
         .route("/api/upload/{*path}", axum::routing::put(api_upload))
+        .route("/api/articles", post(crate::articles::api_import))
         .route("/admin/delete", post(delete))
         .route("/admin/rename", post(rename))
         .route("/admin/bulk", post(bulk))
@@ -213,6 +216,7 @@ fn changes_books(method: &axum::http::Method, path: &str) -> bool {
         "/api/books/move",
         "/api/books/rename",
         "/api/books/delete",
+        "/api/articles",
     ];
     match *method {
         axum::http::Method::POST => PATHS.contains(&path),
@@ -572,7 +576,7 @@ pub async fn library_data(state: &AppState, query: &AdminQuery) -> serde_json::V
         })
         .collect();
     let mut formats: Vec<(String, usize)> = Vec::new();
-    for book in &books {
+    for book in books.iter().filter(|b| !b.article) {
         match formats.iter_mut().find(|(name, _)| *name == book.format) {
             Some((_, count)) => *count += 1,
             None => formats.push((book.format.clone(), 1)),
@@ -583,8 +587,10 @@ pub async fn library_data(state: &AppState, query: &AdminQuery) -> serde_json::V
     json!({
         "books": !books.is_empty(),
         "booksJson": books_script(&books),
-        "total": books.len(),
-        "incompleteCount": books.iter().filter(|b| b.authors.is_empty() || !b.has_cover).count(),
+        "total": books.iter().filter(|b| !b.article).count(),
+        "articleCount": books.iter().filter(|b| b.article).count(),
+        "articlesFolder": state.library.articles_folder(),
+        "incompleteCount": books.iter().filter(|b| !b.article && (b.authors.is_empty() || !b.has_cover)).count(),
         "folders": snapshot.folders,
         "folderTree": folder_tree,
         "formatCounts": formats.iter().map(|(name, count)| json!({ "name": name, "count": count })).collect::<Vec<_>>(),
@@ -754,7 +760,7 @@ async fn rename_without_replacing(from: &std::path::Path, to: &std::path::Path) 
 }
 
 /// Saves an uploaded book in `folder` (already sanitized) under a free name, answering where it went.
-async fn save_book(
+pub(crate) async fn save_book(
     state: &AppState,
     folder: &str,
     name: &str,

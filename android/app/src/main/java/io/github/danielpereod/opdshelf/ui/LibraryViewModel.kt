@@ -61,6 +61,7 @@ enum class Section(@StringRes val label: Int, val path: String) {
     Authors(R.string.section_authors, "/opds/authors"),
     Series(R.string.section_series, "/opds/series"),
     Folders(R.string.section_folders, "/opds/folders"),
+    Articles(R.string.section_articles, "/opds/articles"),
 }
 
 /** A message under the screen, with what its button does: read the new book, or try again. */
@@ -411,6 +412,27 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _upload.value = null
                 val where = upload.folder.ifEmpty { text.getString(R.string.library_top) }
                 _messages.value = Notice(text.resources.getQuantityString(R.plurals.uploaded_count, saved, saved, where))
+            }
+        }
+    }
+
+    /** Saves a web page shared from another app (a browser, a news app) as an article on the server. */
+    fun saveArticle(shared: String) {
+        if (!app.settings.isConfigured) {
+            _messages.value = Notice(text.getString(R.string.article_not_connected))
+            return
+        }
+        _messages.value = Notice(text.getString(R.string.article_saving))
+        viewModelScope.launch {
+            try {
+                val saved = app.api.saveArticle(shared)
+                val title = saved.title.ifEmpty { saved.path.substringAfterLast('/').substringBeforeLast('.') }
+                _messages.value = Notice(text.getString(if (saved.existing) R.string.article_existing else R.string.article_saved, title))
+                if (!saved.existing) reloadAll()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _messages.value = Notice(text.getString(R.string.article_failed, text.describe(e)))
             }
         }
     }

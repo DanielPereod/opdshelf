@@ -926,6 +926,23 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("Invalid CSRF token", "Token CSRF no válido"),
     ("This API key is not valid: it may have been revoked", "Esta llave de API no es válida: puede que se haya revocado"),
     ("API keys can only read highlights, reading positions, covers and book details", "Las llaves de API solo pueden leer subrayados, posiciones de lectura, portadas y datos de los libros"),
+    // Articles saved from a web address
+    ("Articles", "Artículos"),
+    ("{n} articles, newest first", "{n} artículos, los más nuevos primero"),
+    ("Save article", "Guardar artículo"),
+    ("Save an article", "Guardar un artículo"),
+    ("Paste the address of a web page. Its text and pictures are kept, without menus or ads, and saved as an EPUB you can read here, in KOReader or in the app.", "Pega la dirección de una página web. Se guardan su texto y sus imágenes, sin menús ni anuncios, como un EPUB que puedes leer aquí, en KOReader o en la app."),
+    ("Web address", "Dirección web"),
+    ("Saving…", "Guardando…"),
+    ("Saved {title}", "Guardado: {title}"),
+    ("Already saved: {title}", "Ya estaba guardado: {title}"),
+    ("No articles yet", "Aún no hay artículos"),
+    ("Save a web page with Save article, or share it from the Android app.", "Guarda una página web con Guardar artículo, o compártela desde la app de Android."),
+    ("That is not a web address", "Eso no es una dirección web"),
+    ("The page could not be downloaded. Check the address, or try again later.", "No se pudo descargar la página. Revisa la dirección o vuelve a intentarlo más tarde."),
+    ("That address is not a web page", "Esa dirección no es una página web"),
+    ("No article was found on that page", "No se encontró ningún artículo en esa página"),
+    ("The article could not be saved", "No se pudo guardar el artículo"),
 ];
 
 #[cfg(test)]

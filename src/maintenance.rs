@@ -448,6 +448,7 @@ mod tests {
             has_cover: false,
             readable: true,
             edited: false,
+            article: false,
             meta: BookMeta::default(),
         }
     }

@@ -361,4 +361,19 @@
     <string name="deselect_all">Deselect all</string>
     <!-- On a cover tile with no picture, when the format is unknown -->
     <string name="cover_book">Book</string>
+    <!-- Articles saved from a web address -->
+    <string name="section_articles">Articles</string>
+    <string name="save_article">Save as article</string>
+    <string name="article_not_connected">Connect to your server first to save articles.</string>
+    <string name="article_saving">Saving the article…</string>
+    <string name="article_saved">Saved in Articles: %1$s</string>
+    <string name="article_existing">Already in Articles: %1$s</string>
+    <string name="article_failed">Could not save the article: %1$s</string>
+    <string name="error_article_url">There is no web address in what was shared.</string>
+    <string name="error_article_fetch">The server could not download the page. Check that the site is up.</string>
+    <string name="error_article_not_page">That address is not a web page.</string>
+    <string name="error_article_none">No article was found on that page.</string>
+    <string name="error_read_only">The library folder on the server is read-only.</string>
+    <string name="empty_articles">No articles yet</string>
+    <string name="empty_articles_text">Share a web page from your browser to OPDShelf to save it here, ready to read without menus or ads.</string>
 </resources>

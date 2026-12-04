@@ -44,7 +44,17 @@
                 <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="application/x-cbr" />
                 <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
                 <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- Share a web page (its address, from a browser or a news app) to save it as an article -->
+            <intent-filter android:label="@string/save_article">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
             <!-- The panel's QR code, opened from the camera app -->
             <intent-filter>

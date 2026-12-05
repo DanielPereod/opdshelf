@@ -238,7 +238,7 @@
     <string name="highlights_and_notes">Highlights and notes</string>
     <string name="no_highlights">No highlights yet</string>
     <string name="no_highlights_text">Select text while reading to highlight it or add a note. Highlights made on the web or in KOReader show up here too.</string>
-    <string name="note_hint">Write a note…</string>
+    <string name="note_hint">Write a note… Type / for headings, lists and more</string>
     <string name="edit_note">Edit note</string>
     <string name="new_note">New note</string>
     <string name="delete_highlight">Delete highlight</string>
@@ -265,6 +265,33 @@
     <string name="color_gray">Gray</string>
     <string name="highlight_color">Colour</string>
     <plurals name="highlights_count"><item quantity="one">%1$d highlight · %2$d with a note</item><item quantity="other">%1$d highlights · %2$d with a note</item></plurals>
+    <plurals name="notes_count"><item quantity="one">%1$d note</item><item quantity="other">%1$d notes</item></plurals>
+    <string name="note">Note</string>
+    <string name="delete_note">Delete note</string>
+    <string name="note_deleted">Note deleted</string>
+    <string name="new_highlight">New highlight</string>
+    <string name="highlight_the_words">Highlight the words</string>
+    <string name="note_needs_words">Write the note, or turn on “Highlight the words”.</string>
+    <string name="only_highlights">Highlights</string>
+    <string name="only_notes">Notes</string>
+    <string name="go_to_note">Go to the note</string>
+    <string name="note_on">On</string>
+    <string name="md_text">Text</string>
+    <string name="md_heading1">Heading 1</string>
+    <string name="md_heading2">Heading 2</string>
+    <string name="md_heading3">Heading 3</string>
+    <string name="md_bullets">Bulleted list</string>
+    <string name="md_numbers">Numbered list</string>
+    <string name="md_todo">To-do list</string>
+    <string name="md_quote">Quote</string>
+    <string name="md_code">Code</string>
+    <string name="md_divider">Divider</string>
+    <string name="md_bold">Bold</string>
+    <string name="md_italics">Italics</string>
+    <string name="md_strike">Strikethrough</string>
+    <string name="md_link">Link</string>
+    <string name="md_blocks">Blocks</string>
+    <string name="md_format">Format</string>
     <string name="tab_highlights">Highlights</string>
     <string name="daily_review">Daily review</string>
     <string name="daily_review_text">A few highlights to read again, different every day.</string>

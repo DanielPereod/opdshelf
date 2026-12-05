@@ -58,8 +58,9 @@
   <form id="noteForm">
     <h2 id="noteTitle">{{t "Note"}}</h2>
     <blockquote id="noteQuote"></blockquote>
-    <textarea id="noteText" class="input" rows="5" placeholder="{{t "Write a note…"}}" aria-label="{{t "Note"}}"></textarea>
+    <div id="noteText"></div>
     <div class="note-row">
+      <label class="note-kind"><input type="checkbox" id="noteHighlighted"> {{t "Highlight the words"}}</label>
       <div id="noteColors"></div>
       <button type="button" id="noteDelete" class="icon-btn" title="{{t "Delete"}}" aria-label="{{t "Delete"}}"><i class="far fa-trash-can"></i></button>
     </div>
@@ -81,6 +82,7 @@
 <script src="/static/reader/steady.js?v={{v}}"></script>
 <script src="/static/reader/xpointer.js?v={{v}}"></script>
 <script src="/static/reader/typography.js?v={{v}}"></script>
+<script src="/static/app/markdown.js?v={{v}}"></script>
 <script src="/static/app/notes.js?v={{v}}"></script>
 <script src="/static/reader/highlights.js?v={{v}}"></script>
 <script src="/static/reader/tools.js?v={{v}}"></script>

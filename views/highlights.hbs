@@ -54,7 +54,9 @@
     const $ = (id) => document.getElementById(id);
     const squeeze = (s) => (s || '').replace(/\s+/g, ' ').trim();
     const PAGE = 200;
-    const ui = { query: '', book: '', color: null, onlyNotes: false, sort: 'newest', shown: PAGE };
+    const ui = { query: '', book: '', color: null, show: null, sort: 'newest', shown: PAGE };
+    const isNote = (a) => a.kind === 'note';
+    const hasNote = (a) => Boolean(a.note && a.note.trim());
     let all = [];
     let loaded = false;
 
@@ -78,13 +80,23 @@
     function item(a) {
       const li = el('li', 'hl-item');
       li.dataset.color = a.color;
+      const lone = isNote(a);
+      if (lone) li.classList.add('is-note');
       const quote = el('blockquote', 'hl-text', squeeze(a.text) || t('(no text)'));
-      if (a.style === 'underscore') quote.classList.add('underline');
-      if (a.style === 'strikeout') quote.classList.add('strike');
-      li.append(quote);
-      if (a.note && a.note.trim()) li.append(el('p', 'hl-note', a.note.trim()));
+      if (lone) quote.classList.add('note-on');
+      else if (a.style === 'underscore') quote.classList.add('underline');
+      else if (a.style === 'strikeout') quote.classList.add('strike');
+      // A note goes first, with the words it is about below
+      if (lone) {
+        if (hasNote(a)) li.append(Notes.noteBody(a.note, 'hl-note hl-note-alone'));
+        li.append(quote);
+      } else {
+        li.append(quote);
+        if (hasNote(a)) li.append(Notes.noteBody(a.note, 'hl-note'));
+      }
       const foot = el('div', 'hl-foot');
       const meta = [a.title || t('Unknown book')];
+      if (lone) meta.unshift(t('Note'));
       if (a.authors) meta.push(a.authors);
       if (a.chapter) meta.push(a.chapter);
       meta.push(timeAgo(a.created || a.updated));
@@ -93,11 +105,12 @@
       const actions = el('div', 'hl-actions');
       if (a.path) {
         // Only the EPUB reader can open a book at a highlight
-        if (/\.epub$/i.test(a.path)) actions.append(iconBtn('fas fa-arrow-right-to-bracket', t('Go to the highlight'), null, '/read/' + enc(a.path) + '#note=' + encodeURIComponent(a.id)));
+        if (/\.epub$/i.test(a.path)) actions.append(iconBtn('fas fa-arrow-right-to-bracket', lone ? t('Go to the note') : t('Go to the highlight'), null, '/read/' + enc(a.path) + '#note=' + encodeURIComponent(a.id)));
         actions.append(iconBtn('fas fa-highlighter', t('Highlights of this book'), null, '/info/' + enc(a.path) + '?tab=notes'));
       }
       actions.append(iconBtn('far fa-copy', t('Copy'), async () => {
-        const text = '“' + squeeze(a.text) + '”' + (a.title ? ' — ' + a.title : '') + (a.note ? '\n\n' + a.note.trim() : '');
+        const source = '“' + squeeze(a.text) + '”' + (a.title ? ' — ' + a.title : '');
+        const text = lone ? (a.note || '').trim() + '\n\n' + source : source + (hasNote(a) ? '\n\n' + a.note.trim() : '');
         try { await navigator.clipboard.writeText(text); showToast(t('Copied')); } catch { }
       }));
       foot.append(info, actions);
@@ -108,8 +121,8 @@
     function filtered() {
       const q = searchable(squeeze(ui.query));
       let items = all.filter((a) => (!ui.book || a.document === ui.book)
-        && (!ui.color || a.color === ui.color)
-        && (!ui.onlyNotes || (a.note && a.note.trim()))
+        && (!ui.color || (a.color === ui.color && !isNote(a)))
+        && (!ui.show || (ui.show === 'notes' ? isNote(a) : ui.show === 'highlights' ? !isNote(a) : hasNote(a)))
         && (!q || searchable([a.text, a.note, a.chapter, a.title, a.authors].join(' ')).includes(q)));
       if (ui.sort === 'book') {
         items = items.slice().sort((x, y) => (x.title || '').localeCompare(y.title || '')
@@ -130,9 +143,15 @@
         b.addEventListener('click', () => { onClick(); ui.shown = PAGE; paint(); });
         box.append(b);
       };
-      chip(t('All'), !ui.color && !ui.onlyNotes, () => { ui.color = null; ui.onlyNotes = false; });
-      chip(t('With a note'), ui.onlyNotes, () => { ui.onlyNotes = !ui.onlyNotes; });
-      const used = Notes.COLORS.filter((c) => all.some((a) => a.color === c));
+      const pick = (show) => () => { ui.show = ui.show === show ? null : show; };
+      chip(t('All'), !ui.color && !ui.show, () => { ui.color = null; ui.show = null; });
+      const lone = all.filter(isNote).length;
+      if (lone && lone < all.length) {
+        chip(t('Highlights'), ui.show === 'highlights', pick('highlights'));
+        chip(t('Notes'), ui.show === 'notes', pick('notes'));
+      }
+      if (all.some((a) => !isNote(a) && hasNote(a))) chip(t('With a note'), ui.show === 'with-note', pick('with-note'));
+      const used = Notes.COLORS.filter((c) => all.some((a) => a.color === c && !isNote(a)));
       if (used.length > 1) used.forEach((c) => chip(t(Notes.NAMES[c]), ui.color === c, () => { ui.color = ui.color === c ? null : c; }, c));
     }
 
@@ -148,13 +167,11 @@
 
     function paint() {
       const list = $('allHlList');
-      const withNotes = all.filter((a) => a.note && a.note.trim()).length;
       const books = new Set(all.map((a) => a.document)).size;
       $('allHlCount').textContent = all.length || '';
       // "1 highlight", "1 book": each count with its own singular
       $('allHlStats').textContent = all.length ? [
-        all.length === 1 ? t('1 highlight') : t('{n} highlights', { n: all.length }),
-        t('{m} with a note', { m: withNotes }),
+        Notes.counts(all),
         books === 1 ? t('1 book') : t('{n} books', { n: books }),
       ].join(' · ') : '';
       $('allHlTools').hidden = all.length === 0;

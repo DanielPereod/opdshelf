@@ -90,9 +90,11 @@ kotlin {
     }
 }
 
+// The xpointer conversion and the Markdown note editor are shared with the web
 val copySharedAssets = tasks.register<Copy>("copySharedAssets") {
-    from(rootProject.file("../static/reader/xpointer.js"))
-    into(layout.buildDirectory.dir("generated/sharedAssets/reader"))
+    from(rootProject.file("../static/reader/xpointer.js")) { into("reader") }
+    from(rootProject.file("../static/app/markdown.js")) { into("editor") }
+    into(layout.buildDirectory.dir("generated/sharedAssets"))
 }
 tasks.named("preBuild") { dependsOn(copySharedAssets) }
 

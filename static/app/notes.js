@@ -1,6 +1,10 @@
 // Highlights and notes of a book, shared with the other devices through
 // /api/annotations, and the list that shows them in the panel and the reader.
 //
+// Each entry is a highlight (`kind` "highlight"), which may carry a note, or a
+// note on some words that are not highlighted (`kind` "note"). Notes are
+// Markdown, shown formatted and written with Markdown.editor (markdown.js).
+//
 // Changes are kept in this browser first and sent a moment later, so nothing
 // is lost while offline. Every highlight has an id made where it was created;
 // the server keeps the newest change of each one and tells the other devices.
@@ -126,7 +130,7 @@
           // Changed again while sending: those stay queued
           batch.forEach((a) => {
             const p = state.pending[a.id];
-            if (p && p.updated === a.updated && p.note === a.note && p.color === a.color && p.deleted === a.deleted) drop(a.id);
+            if (p && p.updated === a.updated && p.note === a.note && p.color === a.color && p.kind === a.kind && p.deleted === a.deleted) drop(a.id);
           });
           adopt(body[kind] || []);
           emit();
@@ -149,7 +153,7 @@
     function save(annotation) {
       const before = get(annotation.id);
       const a = {
-        color: 'yellow', style: 'lighten', text: '', note: '', pos0: '', pos1: '', chapter: '', percentage: 0,
+        color: 'yellow', style: 'lighten', kind: 'highlight', text: '', note: '', pos0: '', pos1: '', chapter: '', percentage: 0,
         ...before, ...annotation,
         id: annotation.id || newId(),
         // Bringing back a deleted one must be newer than the deletion, even within the same second
@@ -158,6 +162,9 @@
         device_id: me.id,
       };
       if (!a.created) a.created = a.updated;
+      if (a.kind !== 'note') a.kind = 'highlight';
+      // How KOReader shows a note: underlined
+      if (a.kind === 'note') a.style = 'underscore';
       state.pending[a.id] = a;
       write();
       emit([a]);
@@ -254,6 +261,16 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  const isNote = (a) => a && a.kind === 'note';
+  const hasNote = (a) => Boolean(a.note && a.note.trim());
+
+  // A note, formatted
+  function noteBody(md, className) {
+    const box = el('div', className);
+    if (window.Markdown) Markdown.render(box, md.trim()); else box.textContent = md.trim();
+    return box;
+  }
+
   // Markdown of what the list shows, for copying
   function markdown(items) {
     let out = '';
@@ -263,10 +280,28 @@
         chapter = a.chapter;
         out += `\n## ${chapter || t('No chapter')}\n`;
       }
-      out += '\n' + squeeze(a.text).split('\n').map((l) => '> ' + l).join('\n') + '\n';
-      if (a.note && a.note.trim()) out += '\n' + a.note.trim() + '\n';
+      if (isNote(a)) {
+        out += '\n' + (a.note || '').trim() + '\n';
+        if (squeeze(a.text)) out += '\n> *' + t('On') + ':* ' + squeeze(a.text) + '\n';
+      } else {
+        out += '\n' + squeeze(a.text).split('\n').map((l) => '> ' + l).join('\n') + '\n';
+        if (a.note && a.note.trim()) out += '\n' + a.note.trim() + '\n';
+      }
     });
     return out.trim() + '\n';
+  }
+
+  // "3 highlights · 1 with a note · 2 notes"
+  function counts(all) {
+    if (!all.length) return '';
+    const lone = all.filter(isNote).length;
+    const marks = all.length - lone;
+    const withNotes = all.filter((a) => !isNote(a) && hasNote(a)).length;
+    const parts = [];
+    if (marks) parts.push(marks === 1 ? t('1 highlight') : t('{n} highlights', { n: marks }));
+    if (withNotes) parts.push(t('{m} with a note', { m: withNotes }));
+    if (lone) parts.push(lone === 1 ? t('1 note') : t('{n} notes', { n: lone }));
+    return parts.join(' · ');
   }
 
   /*
@@ -276,7 +311,7 @@
    * opts.compact: for the reader's side panel
    */
   function view(root, notes, opts = {}) {
-    const ui = { query: '', color: null, onlyNotes: false, sort: 'position', editing: null };
+    const ui = { query: '', color: null, show: null, sort: 'position', editing: null };
     root.classList.add('hl-view');
     if (opts.compact) root.classList.add('compact');
     root.replaceChildren();
@@ -346,8 +381,8 @@
 
     function filtered() {
       const q = searchable(squeeze(ui.query));
-      let items = notes.list().filter((a) => (!ui.color || a.color === ui.color)
-        && (!ui.onlyNotes || (a.note && a.note.trim()))
+      let items = notes.list().filter((a) => (!ui.color || (a.color === ui.color && !isNote(a)))
+        && (!ui.show || (ui.show === 'notes' ? isNote(a) : ui.show === 'highlights' ? !isNote(a) : hasNote(a)))
         && (!q || searchable(a.text + ' ' + (a.note || '') + ' ' + (a.chapter || '')).includes(q)));
       if (ui.sort === 'newest') items = items.slice().sort((a, b) => b.updated - a.updated);
       return items;
@@ -355,7 +390,7 @@
 
     function paintFilters(all) {
       filters.replaceChildren();
-      const used = COLORS.filter((c) => all.some((a) => a.color === c));
+      const used = COLORS.filter((c) => all.some((a) => a.color === c && !isNote(a)));
       const chip = (label, pressed, onClick, color) => {
         const b = button('hl-chip', null, null, onClick);
         if (color) {
@@ -367,8 +402,14 @@
         b.setAttribute('aria-pressed', pressed);
         filters.append(b);
       };
-      chip(t('All'), !ui.color && !ui.onlyNotes, () => { ui.color = null; ui.onlyNotes = false; paint(); });
-      chip(t('With a note'), ui.onlyNotes, () => { ui.onlyNotes = !ui.onlyNotes; paint(); });
+      const pick = (show) => () => { ui.show = ui.show === show ? null : show; paint(); };
+      chip(t('All'), !ui.color && !ui.show, () => { ui.color = null; ui.show = null; paint(); });
+      const lone = all.filter(isNote).length;
+      if (lone && lone < all.length) {
+        chip(t('Highlights'), ui.show === 'highlights', pick('highlights'));
+        chip(t('Notes'), ui.show === 'notes', pick('notes'));
+      }
+      if (all.some((a) => !isNote(a) && hasNote(a))) chip(t('With a note'), ui.show === 'with-note', pick('with-note'));
       if (used.length > 1) {
         used.forEach((c) => chip(t(NAMES[c]), ui.color === c, () => { ui.color = ui.color === c ? null : c; paint(); }, c));
       }
@@ -379,45 +420,67 @@
       const li = el('li', 'hl-item');
       li.dataset.color = a.color;
       li.dataset.id = a.id;
+      const lone = isNote(a);
+      if (lone) li.classList.add('is-note');
       const quote = el('blockquote', 'hl-text', squeeze(a.text) || t('(no text)'));
-      if (a.style === 'underscore') quote.classList.add('underline');
-      if (a.style === 'strikeout') quote.classList.add('strike');
-      li.append(quote);
+      if (lone) quote.classList.add('note-on');
+      else if (a.style === 'underscore') quote.classList.add('underline');
+      else if (a.style === 'strikeout') quote.classList.add('strike');
+      // A note goes first, with the words it is about below; a highlight the other way round
+      if (!lone) li.append(quote);
       if (ui.editing === a.id) {
         const form = el('form', 'hl-edit');
-        const area = el('textarea', 'input');
-        area.rows = 4;
-        area.value = a.note || '';
-        area.placeholder = t('Write a note…');
-        area.setAttribute('aria-label', t('Note'));
+        const box = el('div');
         const row = el('div', 'hl-edit-row');
         let color = a.color;
+        const kind = el('label', 'note-kind');
+        const marked = el('input');
+        marked.type = 'checkbox';
+        marked.checked = !lone;
+        kind.append(marked, document.createTextNode(' ' + t('Highlight the words')));
         const colors = swatches(color, (c) => {
           color = c;
           colors.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === c));
         }, PICK.includes(a.color) ? PICK : PICK.concat(a.color));
-        const cancel = button('btn btn-small', null, t('Cancel'), () => { ui.editing = null; paint(); });
+        colors.hidden = lone;
+        marked.addEventListener('change', () => { colors.hidden = !marked.checked; });
+        const cancel = button('btn btn-small', null, t('Cancel'), () => { stop(); paint(); });
         const ok = el('button', 'btn btn-small btn-primary', t('Save'));
         ok.type = 'submit';
-        row.append(colors, cancel, ok);
-        form.append(area, row);
+        row.append(kind, colors, cancel, ok);
+        form.append(box, row);
+        const editor = Markdown.editor(box, {
+          value: a.note || '',
+          placeholder: t('Write a note… Type / for headings, lists and more'),
+          label: t('Note'),
+          onSubmit: () => form.requestSubmit(),
+        });
+        const stop = () => { ui.editing = null; editor.destroy(); };
         form.addEventListener('submit', (e) => {
           e.preventDefault();
-          ui.editing = null;
-          notes.save({ ...a, note: area.value.trim(), color });
+          const note = editor.value().trim();
+          const k = marked.checked ? 'highlight' : 'note';
+          if (k === 'note' && !note) {
+            say(t('Write the note, or tick "Highlight the words"'));
+            editor.focus();
+            return;
+          }
+          stop();
+          notes.save({ ...a, note, color, kind: k, style: k === 'note' ? 'underscore' : (lone ? 'lighten' : a.style) });
           paint();
         });
-        area.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit();
-          if (e.key === 'Escape') { e.stopPropagation(); ui.editing = null; paint(); }
+        form.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') { e.stopPropagation(); stop(); paint(); }
         });
         li.append(form);
-        setTimeout(() => area.focus(), 0);
-      } else if (a.note && a.note.trim()) {
-        li.append(el('p', 'hl-note', a.note.trim()));
+        setTimeout(() => editor.focus(), 0);
+      } else if (hasNote(a)) {
+        li.append(noteBody(a.note, lone ? 'hl-note hl-note-alone' : 'hl-note'));
       }
+      if (lone) li.append(quote);
       const foot = el('div', 'hl-foot');
       const meta = [];
+      if (lone) meta.push(t('Note'));
       if (a.page) meta.push(t('p. {n}', { n: a.page }));
       meta.push(Math.round((a.percentage || 0) * 100) + '%');
       if (a.device) meta.push(a.device);
@@ -425,20 +488,22 @@
       const info = el('small', 'hl-meta', meta.filter(Boolean).join(' · '));
       info.title = new Date(a.created * 1000).toLocaleString(document.documentElement.lang || undefined);
       const actions = el('div', 'hl-actions');
-      if (opts.open) actions.append(button('icon-btn', 'fas fa-arrow-right-to-bracket', null, () => opts.open(a), t('Go to the highlight')));
+      if (opts.open) actions.append(button('icon-btn', 'fas fa-arrow-right-to-bracket', null, () => opts.open(a), lone ? t('Go to the note') : t('Go to the highlight')));
       if (ui.editing !== a.id) {
-        actions.append(button('icon-btn', a.note ? 'fas fa-pen' : 'far fa-note-sticky', null, () => { ui.editing = a.id; paint(); },
-          a.note ? t('Edit note') : t('Add a note')));
+        actions.append(button('icon-btn', hasNote(a) ? 'fas fa-pen' : 'far fa-note-sticky', null, () => { ui.editing = a.id; paint(); },
+          hasNote(a) ? t('Edit note') : t('Add a note')));
       }
       actions.append(button('icon-btn', 'far fa-copy', null, async () => {
+        const text = lone ? (a.note || '').trim() + (squeeze(a.text) ? '\n\n> ' + squeeze(a.text) : '')
+          : squeeze(a.text) + (hasNote(a) ? '\n\n' + a.note.trim() : '');
         try {
-          await navigator.clipboard.writeText(squeeze(a.text) + (a.note ? '\n\n' + a.note.trim() : ''));
+          await navigator.clipboard.writeText(text);
           say(t('Copied'));
         } catch { }
       }, t('Copy')));
       actions.append(button('icon-btn', 'far fa-trash-can', null, () => {
         const gone = notes.remove(a.id);
-        say(t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
+        say(lone ? t('Note deleted') : t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
       }, t('Delete')));
       foot.append(info, actions);
       li.append(foot);
@@ -448,10 +513,7 @@
     function paint() {
       const all = notes.list();
       const items = filtered();
-      const withNotes = all.filter((a) => a.note && a.note.trim()).length;
-      stats.textContent = !all.length ? ''
-        : all.length === 1 ? (withNotes ? t('1 highlight, with a note') : t('1 highlight'))
-          : t('{n} highlights · {m} with a note', { n: all.length, m: withNotes });
+      stats.textContent = counts(all);
       tools.hidden = all.length === 0;
       sort.hidden = all.length < 2;
       paintFilters(all);
@@ -491,5 +553,5 @@
     } };
   }
 
-  window.Notes = { store, view, swatches, COLORS, PICK, NAMES, newId };
+  window.Notes = { store, view, swatches, counts, noteBody, isNote, COLORS, PICK, NAMES, newId };
 })();

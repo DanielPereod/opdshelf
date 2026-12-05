@@ -278,6 +278,7 @@ fun DetailScreen(library: LibraryViewModel, detail: Detail, openBook: (LocalBook
                 onShare = {
                     val text = io.github.danielpereod.opdshelf.data.annotationsMarkdown(
                         local.title, local.authors.joinToString(", "), notes, context.getString(R.string.no_chapter),
+                        context.getString(R.string.note_on),
                     )
                     context.startActivity(
                         android.content.Intent.createChooser(

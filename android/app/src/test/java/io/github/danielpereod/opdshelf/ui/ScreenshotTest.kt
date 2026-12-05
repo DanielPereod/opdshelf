@@ -192,6 +192,34 @@ class ScreenshotTest {
         shot("08b-subrayados-todos")
     }
 
+    /** A book's highlights and notes: a note on its own goes first, with its words dotted below. */
+    @Test
+    fun notes() {
+        val words = "Marta encendió la lámpara de aceite y se sentó junto a la mesa"
+        val list = listOf(
+            io.github.danielpereod.opdshelf.data.Annotation(
+                id = "h1", text = "El viento del norte golpeaba las ventanas de la casa del faro", color = "yellow",
+                chapter = "Uno", percentage = 0.1, created = 1, updated = 1, kind = "highlight",
+            ),
+            io.github.danielpereod.opdshelf.data.Annotation(
+                id = "n1", text = words, chapter = "Uno", percentage = 0.2, created = 1, updated = 1, kind = "note", style = "underscore",
+                note = "# Pista\n\nEl abuelo sabía **algo** de la *noche*.\n\n- cartas atadas\n- cordel azul\n\n- [ ] buscar la lámpara\n- [x] leer la primera carta\n\n> una cita",
+            ),
+            io.github.danielpereod.opdshelf.data.Annotation(
+                id = "h2", text = "Nadie en el pueblo recordaba ya por qué el faro había dejado de funcionar", color = "blue",
+                chapter = "Uno", percentage = 0.3, created = 1, updated = 1, note = "Con **nota** en Markdown", kind = "highlight",
+            ),
+        )
+        compose.setContent {
+            AppTheme {
+                Box(Modifier.fillMaxSize().background(shelf.bg).padding(16.dp)) {
+                    AnnotationList(list, onOpen = {}, onEdit = {}, onDelete = {}, onShare = {})
+                }
+            }
+        }
+        shot("15-notas")
+    }
+
     /** Folders on the server, with the button to make one, and a book's details with Move to folder. */
     @Test
     fun folders() {

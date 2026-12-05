@@ -672,6 +672,25 @@ do
     check(#Notes.merge({}, { changed }, snapshot, true).add == 1, "but it is when the server's version changes")
 end
 
+-- 16b. Notes on words that are not highlighted: underlined here, still notes on the way back
+do
+    local Notes = dofile(plugin_dir .. "/opdshelf_notes.lua")
+    local server = { id = "w5", kind = "note", text = "words", note = "**Idea**", color = "yellow", style = "underscore",
+        pos0 = xp(1), pos1 = xp(2), updated = 50, created = 50 }
+    local item = Notes.fromServer(server)
+    check(item.drawer == "underscore" and item.opdshelf_kind == "note", "a note shows as an underline")
+    check(Notes.signature(item) == Notes.signature(server), "and is agreed on as it is")
+    local back = Notes.toServer(item, { device = "Kobo", device_id = "KOBO-ID" })
+    check(back.kind == "note" and back.note == "**Idea**", "sent back as a note")
+    item.drawer = "lighten"
+    check(Notes.toServer(item, {}).kind == "highlight", "changing its style here makes it a highlight")
+    check(Notes.signature(item) ~= Notes.signature(server), "which is a change to send")
+    local plain = { opdshelf_id = "h3", text = "t", color = "yellow", drawer = "underscore", pos0 = xp(1), pos1 = xp(2) }
+    check(Notes.toServer(plain, {}).kind == "highlight", "an underline made in KOReader stays a highlight")
+    check(Notes.signature(plain) == table.concat({ xp(1), xp(2), "yellow", "underscore", "" }, "\1"),
+        "highlights keep the signature they had, so nothing is sent again after updating")
+end
+
 -- 17. Highlights with a clock that is wrong: times are compared in the server's clock
 do
     local Notes = dofile(plugin_dir .. "/opdshelf_notes.lua")

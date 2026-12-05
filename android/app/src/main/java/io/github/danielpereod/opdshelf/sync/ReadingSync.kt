@@ -127,7 +127,11 @@ class ReadingSync(
     fun annotate(document: String, annotation: Annotation): Annotation {
         val now = ServerClock.now()
         val before = store.annotations(document).find(annotation.id)
+        // The kind always goes, so the server never keeps an older one
+        val kind = annotation.kind.ifEmpty { Annotation.HIGHLIGHT }
         val stamped = annotation.copy(
+            kind = kind,
+            style = if (kind == Annotation.NOTE) "underscore" else annotation.style,
             updated = maxOf(now, before?.updated ?: 0),
             created = annotation.created.takeIf { it > 0 } ?: before?.created ?: now,
             device = settings.deviceName,

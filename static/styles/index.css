@@ -4026,7 +4026,7 @@ a.top-book:hover {
   color: var(--muted);
 }
 
-.hl-group ul {
+.hl-group > ul {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -4088,8 +4088,77 @@ a.top-book:hover {
   background: var(--soft);
   font-size: var(--fs-sm);
   line-height: 1.5;
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* A note on its own: the note is the main text, and the words it is about go
+   below it, with the thin dotted line they have on the page */
+.hl-item.is-note::before {
+  width: 0;
+  border-left: 2px dotted var(--muted);
+  background: none;
+}
+
+.hl-note-alone {
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: var(--fs-md);
+}
+
+.hl-text.note-on {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  text-decoration: underline dotted 1.5px;
+  text-underline-offset: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.note-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.note-kind input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--fg);
+}
+
+.note-row .hl-swatches[hidden],
+.hl-edit-row .hl-swatches[hidden],
+#noteColors[hidden] {
+  display: none;
+}
+
+/* Marks on the page (epub.js draws them in an SVG over the book) */
+g.hl-mark line {
+  stroke: inherit;
+  stroke-width: 2px;
+}
+
+g.hl-mark rect,
+g.hl-note-mark rect {
+  stroke: none;
+}
+
+g.hl-note-mark line {
+  stroke: var(--ink, currentColor);
+  stroke-width: 2px;
+  stroke-dasharray: 0 5;
+  stroke-linecap: round;
+  transform: translateY(1px);
+  opacity: 0.8;
 }
 
 .hl-foot {
@@ -4174,16 +4243,27 @@ a.top-book:hover {
   text-align: center;
 }
 
-/* Note dialog of the reader */
+/* Note dialog of the reader: room to write, the words it is about kept short above */
 .note-dialog {
-  width: min(480px, calc(100% - 32px));
+  width: min(760px, calc(100% - 32px));
+  height: min(720px, calc(100dvh - 48px));
+  max-height: none;
 }
 
 .note-dialog form {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: var(--sp-5);
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--sp-4) var(--sp-5) var(--sp-4);
+}
+
+.note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
 }
 
 .note-dialog h2 {
@@ -4192,20 +4272,107 @@ a.top-book:hover {
 }
 
 .note-dialog blockquote {
-  max-height: 30vh;
-  overflow-y: auto;
+  flex: none;
   margin: 0;
   padding-left: var(--sp-3);
   border-left: 3px solid var(--line-strong);
+  border-left-color: var(--hl, var(--line-strong)) !important;
   font-family: var(--serif);
   line-height: 1.5;
   color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.note-dialog blockquote.open {
+  display: block;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.note-dialog blockquote.is-note {
+  padding-left: 0;
+  border-left: 0;
+  text-decoration: underline dotted 1.5px var(--fg);
+  text-underline-offset: 5px;
+}
+
+/* The editor takes all the height left, with text at a size to write comfortably */
+.note-text {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.note-text .md-editor {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.note-text .md-editable {
+  flex: 1;
+  height: auto;
+  max-height: none;
+  min-height: 8em;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.note-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.note-tip {
+  margin-right: var(--sp-2);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 760px) {
+  /* On a phone the note fills the screen, as a page of its own */
+  dialog.note-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .note-dialog form {
+    padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));
+  }
+
+  .note-tip {
+    display: none;
+  }
+
+  .note-actions {
+    flex: 1;
+  }
+
+  .note-actions .btn {
+    flex: 1;
+  }
 }
 
 .note-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.note-row #noteColors {
+  flex: 1;
 }
 
 .note-row .icon-btn[hidden] {
@@ -4214,6 +4381,7 @@ a.top-book:hover {
 
 .note-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--sp-2);
 }

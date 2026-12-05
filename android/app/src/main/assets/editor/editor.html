@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- The note editor of the app: the web's Markdown editor (static/app/markdown.js,
+     copied here when building) in a WebView. The app starts it with
+     OPDShelfEditor.start(markdown, options) and hears each change through
+     the Android interface `NoteEditor`. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body { font: 17px/1.6 sans-serif; color: var(--fg); -webkit-tap-highlight-color: transparent; }
+  #host, .md-editor { height: 100%; }
+  .md-editable { box-sizing: border-box; height: 100%; max-height: none; padding: 12px 14px; border: 0; background: transparent; }
+  .md-editable.is-empty::before { left: 14px; right: 14px; }
+  .md-menu { max-height: 60vh; }
+</style>
+<script>
+  var I18N = {};
+  function t(text) { return I18N[text] || text; }
+</script>
+<script src="markdown.js"></script>
+</head>
+<body>
+<div id="host"></div>
+<script>
+  var editor = null;
+  window.OPDShelfEditor = {
+    start: function (markdown, options) {
+      options = options || {};
+      I18N = options.texts || {};
+      var root = document.documentElement.style;
+      Object.keys(options.colors || {}).forEach(function (name) { root.setProperty('--' + name, options.colors[name]); });
+      if (options.fontSize) document.body.style.fontSize = options.fontSize + 'px';
+      editor = Markdown.editor(document.getElementById('host'), {
+        value: markdown || '',
+        placeholder: options.placeholder || '',
+        label: options.label || '',
+        onChange: function (md) { if (window.NoteEditor) NoteEditor.changed(md); },
+      });
+      if (options.focus) editor.focus();
+    },
+    block: function (type) { if (editor) editor.block(type); },
+    format: function (cmd) { if (editor) editor.format(cmd); },
+    focus: function () { if (editor) editor.focus(); },
+  };
+</script>
+</body>
+</html>

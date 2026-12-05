@@ -4,15 +4,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * A highlight, with or without a note, as OPDShelf stores it and shares it
- * with the web reader and KOReader. `pos0` and `pos1` are KOReader xpointers
- * of its start and end (page numbers for PDFs).
+ * A highlight, with or without a note, or a note on words that are not
+ * highlighted (`kind` "note"), as OPDShelf stores them and shares them with the
+ * web reader and KOReader. Notes are Markdown. `pos0` and `pos1` are KOReader
+ * xpointers of its start and end (page numbers for PDFs).
+ *
+ * `kind` is always sent (an empty one means a highlight): the server keeps the
+ * kind it has when a device sends none, as older versions of the app do.
  */
 @Serializable
 data class Annotation(
     val id: String,
     val text: String = "",
     val note: String = "",
+    val kind: String = "",
     val color: String = "yellow",
     val style: String = "lighten",
     val pos0: String = "",
@@ -30,7 +35,20 @@ data class Annotation(
 ) {
     val hasNote: Boolean get() = note.isNotBlank()
 
+    /** A note on words that are not highlighted: drawn with a dotted line under them. */
+    val isNote: Boolean get() = kind == NOTE
+
+    /** This one as a note or as a highlight, with the style KOReader shows for each. */
+    fun asKind(note: Boolean): Annotation = when {
+        note -> copy(kind = NOTE, style = "underscore")
+        isNote -> copy(kind = HIGHLIGHT, style = "lighten")
+        else -> copy(kind = HIGHLIGHT)
+    }
+
     companion object {
+        const val HIGHLIGHT = "highlight"
+        const val NOTE = "note"
+
         /** The colours offered when highlighting; KOReader can use the others too. */
         val PICK = listOf("yellow", "green", "blue", "red", "purple")
 
@@ -105,8 +123,8 @@ data class LocalAnnotations(
     }
 }
 
-/** The highlights of a book as Markdown, by chapter. */
-fun annotationsMarkdown(title: String, authors: String, list: List<Annotation>, noChapter: String): String = buildString {
+/** The highlights and notes of a book as Markdown, by chapter. `on` introduces the words a note is about. */
+fun annotationsMarkdown(title: String, authors: String, list: List<Annotation>, noChapter: String, on: String = "On"): String = buildString {
     append("# ").append(title.trim()).append('\n')
     if (authors.isNotBlank()) append("\n*").append(authors.trim()).append("*\n")
     var chapter: String? = null
@@ -116,8 +134,15 @@ fun annotationsMarkdown(title: String, authors: String, list: List<Annotation>, 
             append("\n## ").append(a.chapter.ifBlank { noChapter }).append('\n')
         }
         append('\n')
-        a.text.trim().lines().forEach { append("> ").append(it.trim()).append('\n') }
-        if (a.hasNote) append('\n').append(a.note.trim()).append('\n')
+        if (a.isNote) {
+            // The note first, then the words it is about, as the server's export does
+            if (a.hasNote) append(a.note.trim()).append('\n')
+            val words = a.text.trim().split(Regex("\\s+")).joinToString(" ")
+            if (words.isNotEmpty()) append("\n> *").append(on).append(":* ").append(words).append('\n')
+        } else {
+            a.text.trim().lines().forEach { append("> ").append(it.trim()).append('\n') }
+            if (a.hasNote) append('\n').append(a.note.trim()).append('\n')
+        }
     }
 }
 
@@ -127,6 +152,7 @@ data class LibraryHighlight(
     val id: String,
     val text: String = "",
     val note: String = "",
+    val kind: String = "",
     val color: String = "yellow",
     val style: String = "lighten",
     val chapter: String = "",
@@ -138,6 +164,7 @@ data class LibraryHighlight(
     val authors: String? = null,
 ) {
     val hasNote: Boolean get() = note.isNotBlank()
+    val isNote: Boolean get() = kind == Annotation.NOTE
 }
 
 @Serializable

@@ -237,7 +237,7 @@
     <string name="highlights_and_notes">Subrayados y notas</string>
     <string name="no_highlights">Aún no hay subrayados</string>
     <string name="no_highlights_text">Selecciona texto mientras lees para subrayarlo o añadir una nota. Los subrayados hechos en la web o en KOReader también aparecen aquí.</string>
-    <string name="note_hint">Escribe una nota…</string>
+    <string name="note_hint">Escribe una nota… Pulsa / para títulos, listas y más</string>
     <string name="edit_note">Editar la nota</string>
     <string name="new_note">Nueva nota</string>
     <string name="delete_highlight">Borrar el subrayado</string>
@@ -264,6 +264,33 @@
     <string name="color_gray">Gris</string>
     <string name="highlight_color">Color</string>
     <plurals name="highlights_count"><item quantity="one">%1$d subrayado · %2$d con nota</item><item quantity="other">%1$d subrayados · %2$d con nota</item></plurals>
+    <plurals name="notes_count"><item quantity="one">%1$d nota</item><item quantity="other">%1$d notas</item></plurals>
+    <string name="note">Nota</string>
+    <string name="delete_note">Borrar la nota</string>
+    <string name="note_deleted">Nota borrada</string>
+    <string name="new_highlight">Nuevo subrayado</string>
+    <string name="highlight_the_words">Subrayar el texto</string>
+    <string name="note_needs_words">Escribe la nota, o activa «Subrayar el texto».</string>
+    <string name="only_highlights">Subrayados</string>
+    <string name="only_notes">Notas</string>
+    <string name="go_to_note">Ir a la nota</string>
+    <string name="note_on">Sobre</string>
+    <string name="md_text">Texto</string>
+    <string name="md_heading1">Título 1</string>
+    <string name="md_heading2">Título 2</string>
+    <string name="md_heading3">Título 3</string>
+    <string name="md_bullets">Lista con viñetas</string>
+    <string name="md_numbers">Lista numerada</string>
+    <string name="md_todo">Lista de tareas</string>
+    <string name="md_quote">Cita</string>
+    <string name="md_code">Código</string>
+    <string name="md_divider">Separador</string>
+    <string name="md_bold">Negrita</string>
+    <string name="md_italics">Cursiva</string>
+    <string name="md_strike">Tachado</string>
+    <string name="md_link">Enlace</string>
+    <string name="md_blocks">Bloques</string>
+    <string name="md_format">Formato</string>
     <string name="tab_highlights">Subrayados</string>
     <string name="daily_review">Repaso del día</string>
     <string name="daily_review_text">Unos pocos subrayados para releer, distintos cada día.</string>

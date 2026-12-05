@@ -4,6 +4,11 @@ annotations into the server's and back, and works out what changed.
 
 Kept apart from the reader so it can be tested on its own.
 
+A note on some words that are not highlighted (`kind` "note" on the server,
+written on the web or in the app) shows here as an underline, KOReader's
+nearest look, and is remembered as a note (`opdshelf_kind`) while it keeps
+that look. Changing its style here makes it a highlight.
+
 Each highlight gets an id (`opdshelf_id`, saved in the annotation itself) so
 every device changes or deletes the same one. The book remembers what it last
 agreed with the server (`snapshot`: id -> signature and time); a highlight
@@ -60,13 +65,26 @@ local function blank(s)
     return s == nil or s == "" or (type(s) == "string" and s:match("^%s*$") ~= nil)
 end
 
+--- "note" for a note on words that are not highlighted, "highlight" otherwise.
+-- Takes a KOReader annotation or the server's form of one.
+function Notes.kind(a)
+    if a.drawer ~= nil or a.opdshelf_kind ~= nil then
+        return (a.opdshelf_kind == "note" and (a.drawer or "underscore") == "underscore") and "note" or "highlight"
+    end
+    return a.kind == "note" and "note" or "highlight"
+end
+
 --- What a highlight looks like: what other devices care about.
 function Notes.signature(a)
-    return table.concat({
+    local note = Notes.kind(a) == "note"
+    local parts = {
         position(a.pos0), position(a.pos1),
-        a.color or "yellow", a.drawer or a.style or "lighten",
+        a.color or "yellow", note and "underscore" or (a.drawer or a.style or "lighten"),
         blank(a.note) and "" or a.note,
-    }, "\1")
+    }
+    -- Only notes say so, so highlights agreed on before notes existed still match
+    if note then parts[#parts+1] = "note" end
+    return table.concat(parts, "\1")
 end
 
 --- A new id for a highlight made on this device.
@@ -100,6 +118,7 @@ function Notes.toServer(item, extra)
         note = (not blank(item.note)) and item.note or "",
         color = color,
         style = style,
+        kind = Notes.kind(item),
         pos0 = position(item.pos0),
         pos1 = position(item.pos1),
         chapter = item.chapter or "",
@@ -123,7 +142,8 @@ function Notes.fromServer(a)
         text = a.text or "",
         note = (not blank(a.note)) and a.note or nil,
         color = COLORS[a.color or ""] and a.color or "yellow",
-        drawer = STYLES[a.style or ""] and a.style or "lighten",
+        drawer = a.kind == "note" and "underscore" or (STYLES[a.style or ""] and a.style or "lighten"),
+        opdshelf_kind = a.kind == "note" and "note" or nil,
         chapter = (a.chapter ~= "" and a.chapter) or nil,
         pos0 = a.pos0,
         pos1 = a.pos1,

@@ -206,7 +206,10 @@ class ReaderActivity : AppCompatActivity() {
                 initialPreferences = epubPreferences(),
                 configuration = EpubNavigatorFragment.Configuration {
                     selectionActionModeCallback = selectionCallback
-                    decorationTemplates = decorationTemplates.copy().apply { set(ReadPointStyle::class, ReadPointStyle.template()) }
+                    decorationTemplates = decorationTemplates.copy().apply {
+                        set(ReadPointStyle::class, ReadPointStyle.template())
+                        set(NoteMarkStyle::class, NoteMarkStyle.template())
+                    }
                 },
             )
             Kind.PDF -> PdfNavigatorFactory(pub, PdfiumEngineProvider()).createFragmentFactory(initialLocator = initial)
@@ -340,7 +343,9 @@ class ReaderActivity : AppCompatActivity() {
         val decorations = list.mapNotNull { a ->
             val locator = locatorOf(a)?.takeIf { a.text.isNotBlank() } ?: return@mapNotNull null
             val tint = io.github.danielpereod.opdshelf.data.Annotation.argb(a.color)
-            val style = if (a.style == "underscore" || a.style == "strikeout") org.readium.r2.navigator.Decoration.Style.Underline(tint)
+            // A note without highlight: a dotted line under its words
+            val style = if (a.isNote) NoteMarkStyle()
+            else if (a.style == "underscore" || a.style == "strikeout") org.readium.r2.navigator.Decoration.Style.Underline(tint)
             else org.readium.r2.navigator.Decoration.Style.Highlight(tint)
             org.readium.r2.navigator.Decoration(id = a.id, locator = locator, style = style)
         }
@@ -414,8 +419,9 @@ class ReaderActivity : AppCompatActivity() {
             context = range.context,
             chapter = ui.chapter.orEmpty(),
             percentage = percentage.coerceIn(0.0, 1.0),
-        )
+        ).asKind(note = withNote)
         if (withNote) {
+            // "Note": a note on the words, not highlighted unless chosen in the editor
             ui.editingNew = true
             ui.editing = annotation
         } else {
@@ -828,14 +834,14 @@ class ReaderActivity : AppCompatActivity() {
 
         override fun delete(annotation: io.github.danielpereod.opdshelf.data.Annotation) {
             app.sync.annotate(book.document, annotation.copy(deleted = true))
-            Snackbar.make(root, R.string.highlight_deleted, Snackbar.LENGTH_LONG)
+            Snackbar.make(root, if (annotation.isNote) R.string.note_deleted else R.string.highlight_deleted, Snackbar.LENGTH_LONG)
                 .setAction(R.string.undo) { app.sync.annotate(book.document, annotation.copy(deleted = false)) }
                 .show()
         }
 
         override fun shareAnnotations() {
             val text = io.github.danielpereod.opdshelf.data.annotationsMarkdown(
-                book.title, book.authors.joinToString(", "), ui.annotations, getString(R.string.no_chapter),
+                book.title, book.authors.joinToString(", "), ui.annotations, getString(R.string.no_chapter), getString(R.string.note_on),
             )
             startActivity(
                 android.content.Intent.createChooser(

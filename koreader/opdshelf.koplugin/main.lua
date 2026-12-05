@@ -1379,6 +1379,7 @@ function OPDShelf:receiveNotes(list, live, force)
         local had_note = item.note ~= nil and item.note ~= ""
         local fresh = Notes.fromServer(server)
         item.note, item.color, item.drawer = fresh.note, fresh.color, fresh.drawer
+        item.opdshelf_kind = fresh.opdshelf_kind
         item.datetime_updated = fresh.datetime_updated
         item.opdshelf_updated = server.updated
         item.opdshelf_server = fresh.opdshelf_server

@@ -72,4 +72,23 @@ class AnnotationTest {
         )
         assertEquals("# Book\n\n*Ann*\n\n## One\n\n> words\n\n> words\n\nNote\n\n## No chapter\n\n> words\n", md)
     }
+
+    @Test
+    fun notesAndHighlightsAreApart() {
+        val highlight = a("h1", 1)
+        assertTrue(!highlight.isNote)
+        val note = highlight.copy(note = "**Idea**").asKind(note = true)
+        assertEquals(Annotation.NOTE to "underscore", note.kind to note.style)
+        assertEquals(Annotation.HIGHLIGHT to "lighten", note.asKind(note = false).let { it.kind to it.style })
+        // Always sent, so the server never keeps an older kind
+        assertTrue(json.encodeToString(Annotation.serializer(), highlight.asKind(note = false)).contains("\"kind\":\"highlight\""))
+        assertEquals("", json.decodeFromString(Annotation.serializer(), """{"id":"x"}""").kind)
+    }
+
+    @Test
+    fun theMarkdownPutsANoteBeforeItsWords() {
+        val note = a("n1", 1, note = "## Idea\n\n- one").copy(chapter = "One", kind = Annotation.NOTE)
+        val md = annotationsMarkdown("Book", "", listOf(a("h1", 1, note = "Mine").copy(chapter = "One"), note), "No chapter", on = "Sobre")
+        assertEquals("# Book\n\n## One\n\n> words\n\nMine\n\n## Idea\n\n- one\n\n> *Sobre:* words\n", md)
+    }
 }

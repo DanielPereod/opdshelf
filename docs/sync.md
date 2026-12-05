@@ -2,7 +2,7 @@
 
 The web reader saves where you are on the server, so a book opens at the same place in any browser. While offline it keeps reading from a local copy and sends the position when the connection is back. Positions are stored in `DATA_DIR/progress.json`.
 
-A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence and highlight it.
+A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence. The web reader, the Android app and KOReader mark that point on the page with a bar before its first word and a pin beside it (unlike a highlight), until another point replaces it, however far you read on.
 
 Which position wins:
 - The most recent one, by when it was read (not when it reached the server), so a position saved offline earlier does not replace newer reading done elsewhere.
@@ -11,12 +11,17 @@ Which position wins:
 
 ## Highlights and notes
 
-Highlights and notes sync between the web reader, the Android app and KOReader, in both directions:
+Highlights and notes sync between the web reader, the Android app and KOReader, in both directions.
+
+A **highlight** colours its words and can carry a note. A **note** can also go on some words without highlighting them: it is marked with a thin dotted line under the words instead, in the colour of the text. Choose **Note** after selecting text for a note, or a colour for a highlight; the switch **Highlight the words** in the note editor turns one into the other.
+
+Notes are written in Markdown, with an editor that formats as you type, like Notion: `# ` makes a heading, `- ` a list, `1. ` a numbered list, `[] ` a to-do, `> ` a quote, ```` ``` ```` code and `---` a line; `**bold**`, `*italics*`, `~~struck~~` and `` `code` `` are formatted when closed. Type `/` for a menu of blocks, select text for a small bar to format it, and press Ctrl+Enter to save. In the Android app a bar under the editor does the same with a tap. Notes are kept as Markdown, so exports and KOReader show them as they are.
+
 
 - **Web reader**: select text to pick a colour (it highlights at once), add a **Note**, copy it or make it the last position. Click a highlight to change its note or colour, or delete it. The highlighter button in the bar opens the book's highlights beside the page.
 - **Android app**: select text and choose **Highlight** or **Note**; tap a highlight to edit it. The contents sheet has a **Highlights** tab, and the book's page lists them too.
-- **KOReader**: highlight as usual; the plugin sends new, changed and deleted highlights a couple of seconds later and draws the ones made elsewhere. They show in KOReader's own bookmarks list (**Tools → OPDShelf → Highlights and notes**). **Sync highlights and notes** in the same menu turns it off.
-- **The book's page** in the web panel has a **Highlights** tab: grouped by chapter in reading order, with search, filters by colour and "with a note", editing, a link that opens the reader right at each highlight, and export to Markdown or JSON.
+- **KOReader**: highlight as usual (a note made in KOReader is a highlight with a note); notes made elsewhere show underlined, and stay notes unless their style is changed in KOReader; the plugin sends new, changed and deleted highlights a couple of seconds later and draws the ones made elsewhere. They show in KOReader's own bookmarks list (**Tools → OPDShelf → Highlights and notes**). **Sync highlights and notes** in the same menu turns it off.
+- **The book's page** in the web panel has a **Highlights** tab: grouped by chapter in reading order, with search, filters (highlights, notes, by colour and "with a note"), editing, a link that opens the reader right at each highlight, and export to Markdown or JSON.
 
 Each highlight has an id made where it was created, so every device edits the same one; the most recent change of each highlight wins and deletions reach devices that were offline. While a book is open, changes arrive live in the web reader and KOReader (the Android app checks every 30 seconds). Highlights are kept in `DATA_DIR/annotations.json`.
 
@@ -48,7 +53,7 @@ Install the OPDShelf plugin from [`koreader/opdshelf.koplugin`](../koreader/opds
 | The other device is behind | It asks before going back |
 | You are turning pages right now | It never moves the page under you: it asks |
 | Both devices read since they last synced (for example one offline) | It shows both positions and lets you choose; the one you keep becomes the latest everywhere |
-| A sentence was set as last position on another device | It offers to go there and highlights it |
+| A sentence was set as last position on another device | It offers to go there, highlights it for a moment and marks the point on the page until another one replaces it |
 
 **Set as last position**: select some text and choose it in the selection menu. Other devices open the book on that sentence. **Go to where another device left it** lists the latest position of each device, to jump back to any of them.
 
@@ -66,20 +71,44 @@ KOReader's own **Progress sync** also works without the plugin: set its custom s
 
 | Method | URL | Content |
 |--------|-----|---------|
-| `GET` | `/api/progress/<document>` | `current` position and `history` of a book, its `mark`, and where it is at (`status`: `finished`, `reading` or `null`, and `status_at`) |
+| `GET` | `/api/progress/<document>` | `current` position and `history` of a book, the last `point` set by hand (`manual`, kept even when more than 30 positions came after it), its `mark`, and where it is at (`status`: `finished`, `reading` or `null`, and `status_at`) |
 | `PUT` | `/api/progress/<document>` | Save a position: `progress`, `percentage` (0–1), `device`, `device_id`, and optionally `cfi`, `context` (`before`, `after`, `selected`), `manual`, `timestamp` (Unix seconds, when it was read) and `sent_at` (the device's clock when sending, to correct a wrong clock). Answers the `current` position, whether yours was `accepted` (false when a newer one from another device won) and `server_time` |
 | `GET` | `/api/progress` | The `current` position of every book that has one, newest first, with the `path` and `title` of the book (`null` when the file is not in the library), where each one is at (`status`: `finished`, `reading`, or `null` when it was marked as unread after its last position; `status_at`), the read/unread `marks` (`document`, `path`, `title`, `state`, `at`), the marks that were `cleared` and when (`document`, `at`, kept for 400 days), and `finished_at`, the share of the book (0.99) from which it counts as finished. Clients use this status instead of working it out themselves |
 | `PUT` | `/api/marks` | Mark books as read or unread, which the web panel shows as finished or not started and the Android app as finished or not: `state` (`read`, `unread`, or `null` to clear: a book that was never marked finished, or is below `finished_at`, goes back to showing how far it was read), and the books as `paths` in the library or `documents` ids. Optionally `at` (Unix seconds, when it was marked) and `sent_at` (the device's clock when sending): a newer mark of the same book is then kept. Answers each book's mark afterwards in `marks`, by document id. Positions are not changed |
 | `GET` | `/api/progress/events` | Server-sent events: `hello` (`server_time`), then `progress` (`document`, `current`) on every change of a book's current position, `annotations` (`document`, `annotations`) with the highlights that changed, `marks` (`document`, `mark`: `{state, at}` or `null`) when a book is marked as read or unread, `bookmarks` (`document`, `annotations`) when the bookmarks of the web readers change, `library` when books or folders were added, moved, edited or removed (not sent when `documents` is given), and `resync` if some were missed. `?documents=<id>,<id>` limits it to those books. Adding `&device_id=<id>&device=<name>` shows the device as connected in the web panel while the stream is open |
 | `GET` | `/api/devices` | Every device that saved a position or is listening: `device_id`, `device`, `last_seen`, `live`, `connections`, number of `books` and `positions`, and its `recent` books with their percentage |
 | `DELETE` | `/api/devices/<device_id>` | Forget a device: removes its positions. Needs the panel's `X-CSRF-Token` header |
-| `GET` | `/api/annotations/<document>` | Every highlight of a book in reading order: `id`, `text`, `note`, `color` (`yellow`, `orange`, `red`, `purple`, `blue`, `cyan`, `green`, `olive`, `gray`), `style` (`lighten`, `underscore`, `strikeout`, `invert`), `pos0`, `pos1`, `cfi`, `context`, `chapter`, `page`, `percentage`, `created`, `updated`, `device`, `device_id`. Deleted ones come as `{id, deleted: true, updated}` |
-| `PUT` | `/api/annotations/<document>` | Send new, changed or deleted highlights: `annotations`, `device`, `device_id`, `sent_at`. The newest change of each one wins (times are corrected with `sent_at`, so keep them in the device's clock). Answers every highlight of the book, `server_time`, and `rejected`: the ids of the changes sent that lost against a newer one, whose server version the device should take without comparing times |
-| `GET` | `/api/annotations` | Books with highlights: `highlights`, `notes`, last `updated`, `path` and `title` |
-| `GET` | `/api/annotations/<document>/export` | The highlights as a file: Markdown by chapter, or JSON with `?format=json` |
+| `GET` | `/api/annotations/<document>` | Every highlight and note of a book in reading order: `id`, `kind` (`highlight`, or `note` for a note on words that are not highlighted), `text`, `note` (Markdown), `color` (`yellow`, `orange`, `red`, `purple`, `blue`, `cyan`, `green`, `olive`, `gray`), `style` (`lighten`, `underscore`, `strikeout`, `invert`), `pos0`, `pos1`, `cfi`, `context`, `chapter`, `page`, `percentage`, `created`, `updated`, `device`, `device_id`. Deleted ones come as `{id, deleted: true, updated}` |
+| `PUT` | `/api/annotations/<document>` | Send new, changed or deleted highlights: `annotations`, `device`, `device_id`, `sent_at`. A highlight sent without `kind` keeps the kind the server has (a highlight if it is new); notes are stored with the `underscore` style, how KOReader shows them. The newest change of each one wins (times are corrected with `sent_at`, so keep them in the device's clock). Answers every highlight of the book, `server_time`, and `rejected`: the ids of the changes sent that lost against a newer one, whose server version the device should take without comparing times |
+| `GET` | `/api/annotations` | Books with highlights, last changed first: `document`, `highlights`, `notes`, last `updated`, and the book's `path`, `title`, `authors`, `cover` (the relative URL of the cover, `/cover/<path>`, or `null`), `status` (`finished`, `reading` or `null`) and current `percentage` (`null` without a position). The fields of the book are `null` when its file is not in the library |
+| `GET` | `/api/annotations/<document>/export` | The highlights and notes as a file: Markdown by chapter (a highlight as a quote with its note below; a note first, with the words it is about below), or JSON with `?format=json` |
 | `GET` | `/api/highlights` | Every highlight of the library, newest first, each with its `document`, `path`, `title` and `authors` |
 | `GET` | `/api/highlights/review?date=YYYY-MM-DD` | The daily review: 5 highlights at random, from different books when possible, the same all day on every device |
 | `GET` | `/api/highlights/export` | Every book's highlights in one file: Markdown, or JSON with `?format=json` |
 | `*` | `/kosync/...` | KOReader sync protocol (`users/auth`, `syncs/progress`) |
+| `GET` | `/api/keys` | The API keys: `id`, `name`, `created` and `last_used` (Unix seconds, `null` if never used). Needs a session or the admin user |
+| `POST` | `/api/keys` | Make a key: `{"name": "…"}`. Answers the `key` and, only this once, its `secret`. Needs the panel's `X-CSRF-Token` header |
+| `DELETE` | `/api/keys/<id>` | Revoke a key. Needs the panel's `X-CSRF-Token` header |
+
+## API keys
+
+Another app (a notes app, a script, a connector) can read the highlights, the positions and the covers without the admin password, with a read-only key. Make one in **Settings › Apps and connections › API keys**: the key (`opds_…`) is shown only once, with a button to copy it, and the list shows when each key was made and last used. Only the SHA-256 of each key is kept, in `DATA_DIR/api-keys.json`.
+
+Send it in a header:
+
+```
+Authorization: Bearer opds_…
+```
+
+A key can only make `GET` and `HEAD` requests to:
+
+- `/api/annotations`, `/api/annotations/<document>` and `/api/annotations/<document>/export`
+- `/api/highlights`, `/api/highlights/review` and `/api/highlights/export`
+- `/api/progress`, `/api/progress/<document>` and `/api/progress/events` (its live connection shows up on the devices page with the key's name)
+- `/cover/<path>`, `/thumb/<path>` and `/info/<path>`
+
+Anything else answers `403` with `{"error": "…", "code": "scope"}`. A key that is wrong or was revoked answers `401` with `{"error": "…", "code": "api_key"}`, without asking the browser for a password. A key makes no session, and changing the admin password does not affect it: it only stops working when it is revoked. Without `ADMIN_USERNAME` and `ADMIN_PASSWORD` the API stays open to anyone, with or without a key.
+
+A typical connector polls `GET /api/annotations` every few minutes (or listens to the `annotations` events of `/api/progress/events`), and fetches `GET /api/annotations/<document>` for the books whose `updated` changed. Each highlight's `id` stays the same across edits, and deleted ones come with `deleted: true`. Links such as `/read/<path>#note=<id>` open the highlight in the web reader, with the person's own session.
 
 `<document>` is KOReader's partial MD5 of the file. `progress` is an xpointer for reflowable books and the page number (from 1) for PDFs and comics.

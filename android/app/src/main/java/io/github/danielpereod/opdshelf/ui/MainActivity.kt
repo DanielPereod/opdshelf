@@ -84,8 +84,19 @@ class MainActivity : ComponentActivity() {
         receiveShared(intent)
     }
 
-    /** Books shared from another app (Files, a browser's downloads, mail) go to the upload sheet. */
+    /**
+     * Books shared from another app (Files, a browser's downloads, mail) go to the upload sheet;
+     * a web page shared as its address (from a browser or a news app) is saved as an article.
+     */
     private fun receiveShared(intent: Intent?) {
+        val stream = intent?.let { androidx.core.content.IntentCompat.getParcelableExtra(it, Intent.EXTRA_STREAM, android.net.Uri::class.java) }
+        val shared = intent?.getStringExtra(Intent.EXTRA_TEXT)
+        if (intent?.action == Intent.ACTION_SEND && stream == null && !shared.isNullOrBlank()) {
+            library.saveArticle(shared)
+            // Handled once: turning the screen does not save it again
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            return
+        }
         val uris = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(
                 androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java),
@@ -163,9 +174,15 @@ fun Main(library: LibraryViewModel, link: io.github.danielpereod.opdshelf.data.C
     }
     LaunchedEffect(Unit) { library.openRoot() }
     // Back in the app: send what is waiting and read what changed on other devices
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { library.syncNow() }
+    // …and look for a new version of the app now and then
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+        library.syncNow()
+        library.checkForUpdate()
+    }
     val upload by library.upload.collectAsState()
     upload?.let { UploadDialog(it, library) }
+    val update by library.update.collectAsState()
+    UpdateDialog(update, library)
 
     // Predictive back on details and statistics: the page shrinks and slides with the finger before it closes
     var backProgress by remember { mutableStateOf(0f) }

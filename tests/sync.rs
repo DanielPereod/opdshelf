@@ -608,7 +608,18 @@ async fn reading_apps_download_from_the_panel() {
         json!({ "server": "http://localhost", "username": USER, "password": PASS })
     );
     let (_, versions) = app.api("GET", "/apps/versions.json", None).await;
-    assert_eq!(versions, json!({ "koreader": { "version": 202611141233u64 } }));
+    // The copy of the APK has no known version until a file next to it says it
+    assert_eq!(
+        versions,
+        json!({ "koreader": { "version": 202611141233u64 }, "android": { "version": null } })
+    );
+    std::fs::write(
+        apps.join("opdshelf.apk.json"),
+        r#"{"version": 1745123, "name": "2026.12.04"}"#,
+    )
+    .unwrap();
+    let (_, versions) = app.api("GET", "/apps/versions.json", None).await;
+    assert_eq!(versions["android"], json!({ "version": 1745123, "name": "2026.12.04" }));
     let (status, headers, body) = get(&app, "/apps/connect.svg").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");

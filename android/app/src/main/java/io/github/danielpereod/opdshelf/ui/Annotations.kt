@@ -1,5 +1,6 @@
 package io.github.danielpereod.opdshelf.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,7 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -102,7 +113,8 @@ fun AnnotationList(
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
-    var onlyNotes by remember { mutableStateOf(false) }
+    // null, "highlights", "notes" or "with-note"
+    var show by remember { mutableStateOf<String?>(null) }
     var color by remember { mutableStateOf<String?>(null) }
     Column(modifier) {
         if (list.isEmpty()) {
@@ -118,10 +130,15 @@ fun AnnotationList(
             }
             return@Column
         }
-        val notes = list.count { it.hasNote }
+        val lone = list.count { it.isNote }
+        val marks = list.size - lone
+        val withNote = list.count { !it.isNote && it.hasNote }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                pluralStringResource(R.plurals.highlights_count, list.size, list.size, notes),
+                listOfNotNull(
+                    if (marks > 0) pluralStringResource(R.plurals.highlights_count, marks, marks, withNote) else null,
+                    if (lone > 0) pluralStringResource(R.plurals.notes_count, lone, lone) else null,
+                ).joinToString(" · "),
                 color = shelf.muted, fontSize = TextSize.bodySmall, modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onShare) { Icon(Icons.Outlined.Share, stringResource(R.string.share_highlights), tint = shelf.fg) }
@@ -138,12 +155,16 @@ fun AnnotationList(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        val used = Annotation.COLORS.keys.filter { c -> list.any { it.color == c } }
-        if (notes > 0 || used.size > 1) {
+        val used = Annotation.COLORS.keys.filter { c -> list.any { it.color == c && !it.isNote } }
+        if (withNote > 0 || used.size > 1 || (lone > 0 && marks > 0)) {
             Spacer(Modifier.height(Space.xs))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                Pill(stringResource(R.string.all_highlights), !onlyNotes && color == null) { onlyNotes = false; color = null }
-                if (notes > 0) Pill(stringResource(R.string.with_note), onlyNotes) { onlyNotes = !onlyNotes }
+                Pill(stringResource(R.string.all_highlights), show == null && color == null) { show = null; color = null }
+                if (lone > 0 && marks > 0) {
+                    Pill(stringResource(R.string.only_highlights), show == "highlights") { show = if (show == "highlights") null else "highlights" }
+                    Pill(stringResource(R.string.only_notes), show == "notes") { show = if (show == "notes") null else "notes" }
+                }
+                if (withNote > 0) Pill(stringResource(R.string.with_note), show == "with-note") { show = if (show == "with-note") null else "with-note" }
                 if (used.size > 1) used.forEach { c ->
                     Pill(stringResource(colorNames[c] ?: R.string.color_yellow), color == c) { color = if (color == c) null else c }
                 }
@@ -151,7 +172,12 @@ fun AnnotationList(
         }
         val q = query.trim().lowercase()
         val shown = list.filter { a ->
-            (!onlyNotes || a.hasNote) && (color == null || a.color == color) &&
+            when (show) {
+                "highlights" -> !a.isNote
+                "notes" -> a.isNote
+                "with-note" -> !a.isNote && a.hasNote
+                else -> true
+            } && (color == null || (a.color == color && !a.isNote)) &&
                 (q.isEmpty() || "${a.text} ${a.note} ${a.chapter}".lowercase().contains(q))
         }
         if (shown.isEmpty()) {
@@ -180,44 +206,95 @@ fun AnnotationList(
 
 @Composable
 private fun AnnotationCard(a: Annotation, onOpen: ((Annotation) -> Unit)?, onEdit: (Annotation) -> Unit, onDelete: (Annotation) -> Unit) {
-    val goTo = stringResource(R.string.go_to_highlight)
+    val goTo = stringResource(if (a.isNote) R.string.go_to_note else R.string.go_to_highlight)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, shelf.line, RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).border(1.dp, shelf.line, RoundedCornerShape(8.dp))
             .then(if (onOpen != null) Modifier.clickable(onClickLabel = goTo) { onOpen(a) } else Modifier),
     ) {
-        Box(Modifier.width(4.dp).heightIn(min = 72.dp).padding(vertical = Space.m).background(highlightColor(a.color)))
+        if (a.isNote) DottedBar(shelf.muted, Modifier.padding(vertical = Space.m))
+        else Box(Modifier.width(4.dp).fillMaxHeight().padding(vertical = Space.m).background(highlightColor(a.color)))
         Column(Modifier.weight(1f).padding(start = Space.m, top = Space.m, end = Space.xs, bottom = Space.xs)) {
-            Text(
-                a.text.ifBlank { "—" }, color = shelf.fg, fontSize = TextSize.body, lineHeight = 23.sp, fontFamily = FontFamily.Serif,
-                maxLines = 8, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (a.style == "underscore") androidx.compose.ui.text.style.TextDecoration.Underline
-                else if (a.style == "strikeout") androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-            )
-            if (a.hasNote) {
-                Spacer(Modifier.height(Space.s))
+            if (a.isNote) {
+                // The note first, and below it the words it is about, with their dotted line
+                MarkdownText(a.note.trim(), shelf.fg, TextSize.body, maxBlocks = 12)
+                if (a.text.isNotBlank()) {
+                    Spacer(Modifier.height(Space.s))
+                    NoteWords(a.text, maxLines = 3)
+                }
+            } else {
                 Text(
-                    a.note.trim(), color = shelf.fg, fontSize = TextSize.bodySmall, lineHeight = 20.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(shelf.soft).padding(Space.s),
+                    a.text.ifBlank { "—" }, color = shelf.fg, fontSize = TextSize.body, lineHeight = 23.sp, fontFamily = FontFamily.Serif,
+                    maxLines = 8, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (a.style == "underscore") androidx.compose.ui.text.style.TextDecoration.Underline
+                    else if (a.style == "strikeout") androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
                 )
+                if (a.hasNote) {
+                    Spacer(Modifier.height(Space.s))
+                    MarkdownText(
+                        a.note.trim(), shelf.fg, TextSize.bodySmall, maxBlocks = 12,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(shelf.soft).padding(Space.s),
+                        soft = shelf.pane,
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    listOfNotNull(a.page?.let { "p. $it" }, percent(a.percentage), a.device.takeIf { it.isNotBlank() }, relativeTime(a.updated * 1000))
-                        .joinToString(" · "),
+                    listOfNotNull(
+                        if (a.isNote) stringResource(R.string.note) else null,
+                        a.page?.let { "p. $it" }, percent(a.percentage), a.device.takeIf { it.isNotBlank() }, relativeTime(a.updated * 1000),
+                    ).joinToString(" · "),
                     color = shelf.muted, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { onEdit(a) }) {
                     Icon(Icons.Outlined.Edit, stringResource(R.string.edit_note), tint = shelf.muted, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { onDelete(a) }) {
-                    Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight), tint = shelf.muted, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Outlined.Delete, stringResource(if (a.isNote) R.string.delete_note else R.string.delete_highlight),
+                        tint = shelf.muted, modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
     }
 }
 
-/** Writes or changes the note and colour of a highlight. */
+/** The left edge of a note's card: dots, as the line under its words in the book. */
+@Composable
+internal fun DottedBar(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.width(4.dp).fillMaxHeight()) {
+        drawLine(
+            color, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), strokeWidth = 2.dp.toPx(),
+            cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0f, 5.dp.toPx())),
+        )
+    }
+}
+
+/** The words a note is about, with the thin dotted line they have in the book. */
+@Composable
+internal fun NoteWords(text: String, maxLines: Int, modifier: Modifier = Modifier) {
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val ink = shelf.muted
+    Text(
+        text.trim().replace(Regex("\\s+"), " "), color = shelf.muted, fontSize = TextSize.bodySmall, lineHeight = 22.sp,
+        fontFamily = FontFamily.Serif, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            val l = layout ?: return@drawBehind
+            for (line in 0 until l.lineCount) {
+                val y = l.getLineBaseline(line) + 3.dp.toPx()
+                drawLine(
+                    ink, Offset(l.getLineLeft(line), y), Offset(l.getLineRight(line), y), strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0f, 4.dp.toPx())),
+                )
+            }
+        },
+    )
+}
+
+/**
+ * Writes or changes a note in Markdown, and whether its words are highlighted
+ * (and in which colour) or only marked as having a note.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnnotationEditor(
@@ -229,41 +306,71 @@ fun AnnotationEditor(
 ) {
     var note by remember(annotation.id) { mutableStateOf(annotation.note) }
     var color by remember(annotation.id) { mutableStateOf(annotation.color) }
+    var highlighted by remember(annotation.id) { mutableStateOf(!annotation.isNote) }
+    var missing by remember(annotation.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = shelf.pane, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = Space.xl).padding(bottom = Space.xl)) {
+        Column(Modifier.padding(horizontal = Space.xl).padding(bottom = Space.xl).verticalScroll(rememberScrollState())) {
             Text(
-                stringResource(if (isNew) R.string.new_note else R.string.edit_note),
+                stringResource(
+                    when {
+                        isNew && highlighted -> R.string.new_highlight
+                        isNew -> R.string.new_note
+                        else -> R.string.edit_note
+                    },
+                ),
                 color = shelf.fg, fontSize = TextSize.title, fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(Space.m))
-            Row {
-                Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(highlightColor(color)))
-                Text(
-                    annotation.text, color = shelf.muted, fontSize = TextSize.bodySmall, lineHeight = 20.sp, fontFamily = FontFamily.Serif,
-                    maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.m),
-                )
+            if (highlighted) {
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(highlightColor(color)))
+                    Text(
+                        annotation.text, color = shelf.muted, fontSize = TextSize.bodySmall, lineHeight = 20.sp, fontFamily = FontFamily.Serif,
+                        maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.m),
+                    )
+                }
+            } else {
+                NoteWords(annotation.text, maxLines = 6)
             }
             Spacer(Modifier.height(Space.l))
-            OutlinedTextField(
-                note, { note = it }, minLines = 3, maxLines = 10,
-                placeholder = { Text(stringResource(R.string.note_hint)) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = shelf.fg, unfocusedBorderColor = shelf.line, focusedTextColor = shelf.fg, unfocusedTextColor = shelf.fg,
-                    cursorColor = shelf.fg,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+            // Room to write: about half the screen, never less than a few lines
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+            MarkdownEditor(
+                note, { note = it; missing = false }, stringResource(R.string.note_hint),
+                focus = isNew, modifier = Modifier.fillMaxWidth(), height = (screen * 0.45f).coerceIn(220f, 520f).dp,
             )
+            if (missing) {
+                Text(stringResource(R.string.note_needs_words), color = shelf.fg, fontSize = TextSize.bodySmall, modifier = Modifier.padding(top = Space.xs))
+            }
             Spacer(Modifier.height(Space.s))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).toggleable(highlighted, role = Role.Switch) { highlighted = it }
+                    .padding(vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.highlight_the_words), color = shelf.fg, fontSize = TextSize.body, modifier = Modifier.weight(1f))
+                Switch(highlighted, onCheckedChange = null)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ColorPicker(color, { color = it }, Modifier.weight(1f))
+                if (highlighted) ColorPicker(color, { color = it }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 if (!isNew) {
-                    IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete_highlight), tint = shelf.muted) }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Outlined.Delete, stringResource(if (annotation.isNote) R.string.delete_note else R.string.delete_highlight), tint = shelf.muted)
+                    }
                 }
             }
             Spacer(Modifier.height(Space.m))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 SecondaryButton(stringResource(R.string.cancel), onDismiss, Modifier.weight(1f))
-                PrimaryButton(stringResource(R.string.save), { onSave(annotation.copy(note = note.trim(), color = color)) }, Modifier.weight(1f))
+                PrimaryButton(
+                    stringResource(R.string.save),
+                    {
+                        // A note needs words: an empty one would leave nothing to see
+                        if (!highlighted && note.isBlank()) missing = true
+                        else onSave(annotation.copy(note = note.trim(), color = color).asKind(note = !highlighted))
+                    },
+                    Modifier.weight(1f),
+                )
             }
         }
     }

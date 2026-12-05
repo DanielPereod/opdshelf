@@ -1,5 +1,11 @@
 //! Highlights and notes, shared between the web reader, the Android app and KOReader.
 //!
+//! An entry is either a highlight (`kind` "highlight"), which may carry a note,
+//! or a note on a passage that is not highlighted (`kind` "note"), drawn with a
+//! thin dotted line under its words instead. Notes are written in Markdown.
+//! Notes are sent to older clients and KOReader with the `underscore` style,
+//! so they show as an underline there.
+//!
 //! Each highlight has an id made by the device that created it, so every
 //! device can change or delete the same one. Changes are merged one highlight
 //! at a time: the newest change wins, by when it was made on its device (with
@@ -34,6 +40,10 @@ pub const COLORS: &[&str] = &[
 ];
 /// How a highlight is drawn: KOReader's drawers.
 pub const STYLES: &[&str] = &["lighten", "underscore", "strikeout", "invert"];
+/// A highlight, with or without a note.
+pub const HIGHLIGHT: &str = "highlight";
+/// A note on a passage that is not highlighted.
+pub const NOTE: &str = "note";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Annotation {
@@ -42,9 +52,13 @@ pub struct Annotation {
     /// The highlighted text.
     #[serde(default)]
     pub text: String,
-    /// The reader's note, if any.
+    /// The reader's note, in Markdown, if any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// [`HIGHLIGHT`] or [`NOTE`]. Devices that do not send it (older versions)
+    /// keep what the server has.
+    #[serde(default)]
+    pub kind: String,
     #[serde(default = "default_color")]
     pub color: String,
     #[serde(default = "default_style")]
@@ -152,6 +166,11 @@ fn same_content(a: &Annotation, b: &Annotation) -> bool {
 }
 
 impl Annotation {
+    /// Whether it is a note on a passage that is not highlighted.
+    pub fn is_note(&self) -> bool {
+        self.kind == NOTE
+    }
+
     /// Cleans up what a device sent, with its times corrected by `skew` and never in the future.
     fn tidy(mut self, batch: &Batch, skew: i64, now: i64) -> Option<Self> {
         if !valid_id(&self.id) {
@@ -184,6 +203,11 @@ impl Annotation {
         }
         if !STYLES.contains(&self.style.as_str()) {
             self.style = default_style();
+        }
+        self.kind = self.kind.trim().to_ascii_lowercase();
+        if self.kind != NOTE && self.kind != HIGHLIGHT {
+            // Settled in `merge`: what the server has, or a highlight
+            self.kind.clear();
         }
         self.percentage = if self.percentage.is_finite() {
             self.percentage.clamp(0.0, 1.0)
@@ -224,6 +248,13 @@ impl Annotations {
             }),
             Err(_) => HashMap::new(),
         };
+        let mut books = books;
+        // Saved before notes and highlights were apart: all of them are highlights
+        books
+            .values_mut()
+            .flatten()
+            .filter(|a: &&mut Annotation| a.kind.is_empty())
+            .for_each(|a| a.kind = HIGHLIGHT.into());
         Self {
             file,
             books: Arc::new(Mutex::new(books)),
@@ -283,7 +314,16 @@ impl Annotations {
             let mut books = self.books.lock().unwrap();
             let list = books.entry(document.to_string()).or_default();
             for annotation in incoming {
-                match list.iter_mut().find(|a| a.id == annotation.id) {
+                let mut annotation = annotation;
+                let found = list.iter_mut().find(|a| a.id == annotation.id);
+                if annotation.kind.is_empty() {
+                    annotation.kind = found.as_ref().map_or(HIGHLIGHT.to_string(), |kept| kept.kind.clone());
+                }
+                if annotation.kind == NOTE {
+                    // How KOReader and older versions show it
+                    annotation.style = "underscore".into();
+                }
+                match found {
                     Some(kept) => {
                         // The newest change wins. Of two made in the same second, a
                         // deletion, or else the one sent last by the same device
@@ -422,6 +462,10 @@ fn quote_lines(text: &str) -> String {
         .join("\n")
 }
 
+fn squeeze(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn date(ts: i64) -> String {
     chrono::DateTime::from_timestamp(ts, 0)
         .map(|d| d.format("%Y-%m-%d").to_string())
@@ -435,12 +479,26 @@ pub fn markdown(book: &BookInfo, list: &[Annotation], spanish: bool) -> String {
         out.push_str(&format!("\n*{}*\n", book.authors.trim()));
     }
     let live: Vec<&Annotation> = list.iter().filter(|a| !a.deleted).collect();
-    let notes = live.iter().filter(|a| !a.note.trim().is_empty()).count();
-    out.push_str(&if spanish {
-        format!("\n{} subrayados, {} con nota.\n", live.len(), notes)
+    let notes = live.iter().filter(|a| a.is_note()).count();
+    let highlights = live.len() - notes;
+    let annotated = live
+        .iter()
+        .filter(|a| !a.is_note() && !a.note.trim().is_empty())
+        .count();
+    let mut counts = vec![if spanish {
+        format!("{highlights} subrayados, {annotated} con nota")
     } else {
-        format!("\n{} highlights, {} with a note.\n", live.len(), notes)
-    });
+        format!("{highlights} highlights, {annotated} with a note")
+    }];
+    if notes > 0 {
+        counts.push(match (spanish, notes) {
+            (true, 1) => "1 nota suelta".to_string(),
+            (true, n) => format!("{n} notas sueltas"),
+            (false, 1) => "1 note on its own".to_string(),
+            (false, n) => format!("{n} notes on their own"),
+        });
+    }
+    out.push_str(&format!("\n{}.\n", counts.join(if spanish { " y " } else { " and " })));
     let mut chapter: Option<&str> = None;
     for a in live {
         if chapter != Some(a.chapter.as_str()) {
@@ -457,14 +515,27 @@ pub fn markdown(book: &BookInfo, list: &[Annotation], spanish: bool) -> String {
             out.push_str(&format!("\n## {title}\n"));
         }
         out.push('\n');
-        if !a.text.trim().is_empty() {
-            out.push_str(&quote_lines(a.text.trim()));
-            out.push('\n');
-        }
-        if !a.note.trim().is_empty() {
-            out.push('\n');
-            out.push_str(a.note.trim());
-            out.push('\n');
+        if a.is_note() {
+            // The note first, then the words it is about, as Readwise shows a note
+            if !a.note.trim().is_empty() {
+                out.push_str(a.note.trim());
+                out.push('\n');
+            }
+            if !a.text.trim().is_empty() {
+                out.push('\n');
+                let label = if spanish { "Sobre" } else { "On" };
+                out.push_str(&format!("> *{label}:* {}\n", squeeze(a.text.trim())));
+            }
+        } else {
+            if !a.text.trim().is_empty() {
+                out.push_str(&quote_lines(a.text.trim()));
+                out.push('\n');
+            }
+            if !a.note.trim().is_empty() {
+                out.push('\n');
+                out.push_str(a.note.trim());
+                out.push('\n');
+            }
         }
         let color = if spanish {
             COLOR_NAMES_ES
@@ -485,7 +556,11 @@ pub fn markdown(book: &BookInfo, list: &[Annotation], spanish: bool) -> String {
                 },
             );
         }
-        meta.push(color.to_string());
+        if a.is_note() {
+            meta.push(if spanish { "nota" } else { "note" }.to_string());
+        } else {
+            meta.push(color.to_string());
+        }
         meta.push(date(a.created));
         out.push_str(&format!("\n<sub>{}</sub>\n", meta.join(" · ")));
     }
@@ -501,6 +576,7 @@ mod tests {
             id: id.into(),
             text: "It was a dark night".into(),
             note: String::new(),
+            kind: HIGHLIGHT.into(),
             color: "yellow".into(),
             style: "lighten".into(),
             pos0: "/body/DocFragment[2]/body/p[1]/text()[1].0".into(),
@@ -647,5 +723,69 @@ mod tests {
         );
         assert!(md.starts_with("# Book\n\n*Ann*\n\n2 highlights, 1 with a note.\n\n## One\n\n> It was a dark night\n"));
         assert!(md.contains("## Two\n\n> It was a dark night\n\nRemember this\n\n<sub>50% · yellow · 1970-01-01</sub>"));
+    }
+
+    #[test]
+    fn markdown_shows_notes_apart() {
+        let mut lone = note("n1", 300);
+        lone.kind = NOTE.into();
+        lone.note = "## Idea\n\n- **one**\n- two".into();
+        let md = markdown(
+            &BookInfo {
+                title: "Book".into(),
+                authors: String::new(),
+            },
+            &[note("h1", 100), lone],
+            true,
+        );
+        assert!(md.contains("1 subrayados, 0 con nota y 1 nota suelta."), "{md}");
+        assert!(
+            md.contains(
+                "\n## Idea\n\n- **one**\n- two\n\n> *Sobre:* It was a dark night\n\n<sub>10% · nota · 1970-01-01</sub>"
+            ),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn notes_stay_notes_when_older_devices_change_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Annotations::open(dir.path());
+        let mut lone = note("n1", 100);
+        lone.kind = NOTE.into();
+        lone.note = "Mine".into();
+        let changed = a.merge("doc", batch(vec![lone]), 1000).unwrap();
+        // Underlined where notes cannot be told apart from highlights
+        assert_eq!(
+            (changed[0].kind.as_str(), changed[0].style.as_str()),
+            (NOTE, "underscore")
+        );
+        // An older KOReader plugin changes its note and sends no kind: still a note
+        let mut old = note("n1", 200);
+        old.kind = String::new();
+        old.note = "Changed".into();
+        a.merge("doc", batch(vec![old]), 1000).unwrap();
+        assert!(a.list("doc")[0].is_note());
+        // A newer device makes it a highlight
+        let mut hl = note("n1", 300);
+        hl.note = "Changed".into();
+        a.merge("doc", batch(vec![hl]), 1000).unwrap();
+        let kept = &a.list("doc")[0];
+        assert_eq!((kept.kind.as_str(), kept.style.as_str()), (HIGHLIGHT, "lighten"));
+        // New ones without a kind are highlights
+        let mut bare = note("h9", 100);
+        bare.kind = String::new();
+        assert_eq!(a.merge("doc", batch(vec![bare]), 1000).unwrap()[0].kind, HIGHLIGHT);
+    }
+
+    #[test]
+    fn files_from_before_notes_hold_highlights() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("annotations.json"),
+            r#"{"doc":[{"id":"h1","text":"x","pos0":"1","pos1":"1","updated":5}]}"#,
+        )
+        .unwrap();
+        assert_eq!(Annotations::open(dir.path()).list("doc")[0].kind, HIGHLIGHT);
     }
 }

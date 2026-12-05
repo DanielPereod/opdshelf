@@ -21,6 +21,7 @@
     <string name="continuing_from">Continuing from %1$s</string>
     <string name="set_last_position">Set as last position</string>
     <string name="last_position_set">Last position set. Other devices will open the book here.</string>
+    <string name="read_point_info">Your last point, set on %1$s (%2$s)</string>
     <string name="text_smaller">Smaller text</string>
     <string name="text_larger">Larger text</string>
     <string name="theme">Theme</string>
@@ -237,12 +238,15 @@
     <string name="highlights_and_notes">Highlights and notes</string>
     <string name="no_highlights">No highlights yet</string>
     <string name="no_highlights_text">Select text while reading to highlight it or add a note. Highlights made on the web or in KOReader show up here too.</string>
-    <string name="note_hint">Write a note…</string>
+    <string name="note_hint">Write a note… Type / for headings, lists and more</string>
     <string name="edit_note">Edit note</string>
     <string name="new_note">New note</string>
     <string name="delete_highlight">Delete highlight</string>
     <string name="highlight_deleted">Highlight deleted</string>
     <string name="highlight_added">Highlighted</string>
+    <string name="extend_highlight">Continue on another page</string>
+    <string name="extend_hint">Turn the page and tap the word where the highlight ends</string>
+    <string name="extend_other_chapter">A highlight can\'t go on into another chapter</string>
     <string name="share_highlights">Share highlights</string>
     <string name="search_highlights">Search highlights and notes</string>
     <string name="with_note">With a note</string>
@@ -261,6 +265,33 @@
     <string name="color_gray">Gray</string>
     <string name="highlight_color">Colour</string>
     <plurals name="highlights_count"><item quantity="one">%1$d highlight · %2$d with a note</item><item quantity="other">%1$d highlights · %2$d with a note</item></plurals>
+    <plurals name="notes_count"><item quantity="one">%1$d note</item><item quantity="other">%1$d notes</item></plurals>
+    <string name="note">Note</string>
+    <string name="delete_note">Delete note</string>
+    <string name="note_deleted">Note deleted</string>
+    <string name="new_highlight">New highlight</string>
+    <string name="highlight_the_words">Highlight the words</string>
+    <string name="note_needs_words">Write the note, or turn on “Highlight the words”.</string>
+    <string name="only_highlights">Highlights</string>
+    <string name="only_notes">Notes</string>
+    <string name="go_to_note">Go to the note</string>
+    <string name="note_on">On</string>
+    <string name="md_text">Text</string>
+    <string name="md_heading1">Heading 1</string>
+    <string name="md_heading2">Heading 2</string>
+    <string name="md_heading3">Heading 3</string>
+    <string name="md_bullets">Bulleted list</string>
+    <string name="md_numbers">Numbered list</string>
+    <string name="md_todo">To-do list</string>
+    <string name="md_quote">Quote</string>
+    <string name="md_code">Code</string>
+    <string name="md_divider">Divider</string>
+    <string name="md_bold">Bold</string>
+    <string name="md_italics">Italics</string>
+    <string name="md_strike">Strikethrough</string>
+    <string name="md_link">Link</string>
+    <string name="md_blocks">Blocks</string>
+    <string name="md_format">Format</string>
     <string name="tab_highlights">Highlights</string>
     <string name="daily_review">Daily review</string>
     <string name="daily_review_text">A few highlights to read again, different every day.</string>
@@ -361,4 +392,32 @@
     <string name="deselect_all">Deselect all</string>
     <!-- On a cover tile with no picture, when the format is unknown -->
     <string name="cover_book">Book</string>
+    <!-- Articles saved from a web address -->
+    <string name="section_articles">Articles</string>
+    <string name="save_article">Save as article</string>
+    <string name="article_not_connected">Connect to your server first to save articles.</string>
+    <string name="article_saving">Saving the article…</string>
+    <string name="article_saved">Saved in Articles: %1$s</string>
+    <string name="article_existing">Already in Articles: %1$s</string>
+    <string name="article_failed">Could not save the article: %1$s</string>
+    <string name="error_article_url">There is no web address in what was shared.</string>
+    <string name="error_article_fetch">The server could not download the page. Check that the site is up.</string>
+    <string name="error_article_not_page">That address is not a web page.</string>
+    <string name="error_article_none">No article was found on that page.</string>
+    <string name="error_read_only">The library folder on the server is read-only.</string>
+    <string name="empty_articles">No articles yet</string>
+    <string name="empty_articles_text">Share a web page from your browser to OPDShelf to save it here, ready to read without menus or ads.</string>
+    <string name="update_title">New version of OPDShelf</string>
+    <string name="update_text">Version %1$s is available. Download and install it now?</string>
+    <string name="update_text_unnamed">A new version is available. Download and install it now?</string>
+    <string name="update_now">Update</string>
+    <string name="later">Later</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_to_unnamed">Install the new version</string>
+    <string name="up_to_date">OPDShelf is up to date.</string>
+    <string name="update_failed">The update failed: %1$s</string>
+    <string name="update_check_failed">Cannot look for updates: %1$s</string>
+    <string name="update_invalid">The downloaded file is not an update of this app.</string>
 </resources>

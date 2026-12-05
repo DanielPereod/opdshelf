@@ -40,6 +40,8 @@
 - **Android app** and **KOReader plugin**, downloadable from the panel.
 - EPUB, PDF, FB2, MOBI, AZW, CBZ, CBR, DJVU, RTF, TXT and more. Metadata and covers are read from the files, which are never modified.
 - Optional username and password (Basic auth for readers, a login form for the panel).
+- **Articles**: paste a web address in the panel, or share a page to the Android app, and its text and pictures are saved as an EPUB, without menus or ads. Articles have their own shelf in the panel, the catalog and the app, apart from the books, and read and sync like any book (KOReader and Kindle included).
+- Read-only API keys, so other apps can read your highlights, positions and covers without your password ([docs/sync.md](docs/sync.md#api-keys)).
 
 ## Real-time sync
 
@@ -55,7 +57,7 @@ Details, conflict handling and the API: [docs/sync.md](docs/sync.md).
 
 ### KOReader plugin
 
-Download it from the panel (or the [`koreader-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-latest) release), unzip `opdshelf.koplugin` into KOReader's `plugins` folder and restart. Downloaded from the panel it comes set up with the server and your login; otherwise enter them in **Tools → OPDShelf → Server**. It updates itself from the server (it asks at start when there is a new version), and **Tools → OPDShelf → Status and updates** shows its version, the connection, what is waiting to be sent and the last error. Besides live sync it brings:
+Download it from the panel (or the [`koreader-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-latest) release), unzip `opdshelf.koplugin` into KOReader's `plugins` folder and restart. Downloaded from the panel it comes set up with the server and your login; otherwise enter them in **Tools → OPDShelf → Server**. It updates itself from the server (it asks at start when there is a new version; after **Later** it waits three days), and **Tools → OPDShelf → Status and updates** shows its version, the connection, what is waiting to be sent and the last error. Besides live sync it brings:
 
 - **Library**: the server's catalog with covers, search and downloads (in the background, so e-ink screens such as Kindle keep refreshing).
 - **Home screen**: works as KOReader's launcher, with today's reading and streak, the book to continue, the books started on any device, the newest books on the server and KOReader's own screens one tap away.
@@ -127,6 +129,7 @@ All settings are environment variables.
 | `TZ` | `UTC` | Time zone the reading statistics count days in, e.g. `Europe/Madrid` |
 | `WATCH` | `true` | Watch the books folder for changes. Set to `false` on network shares that do not report changes; the library is then rescanned when it is opened (a slow share is not scanned again for a few seconds, so many requests at once do not each walk the whole folder) and every `SCAN_INTERVAL` seconds |
 | `SCAN_INTERVAL` | `600` | Seconds between full rescans, as a safety net for missed events (and the only periodic scan without `WATCH`) |
+| `ARTICLES_FOLDER` | `Articles` | Folder of the books folder where articles saved from a web address go. The books in it are listed as articles |
 | `RUST_LOG` | `info` | Log level (`debug`, `info`, `warn`...) |
 
 Default extensions: `epub kepub pdf fb2 fbz mobi azw azw3 azw4 cbz cbr cb7 cbt djvu rtf txt html htm doc docx odt zip` (plus `.fb2.zip`).

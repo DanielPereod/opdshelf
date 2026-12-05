@@ -82,6 +82,9 @@ private data class SelectedRange(
 @Serializable
 private data class Point(val progress: String, val context: PositionContext = PositionContext())
 
+/** Where a highlight that goes on to another page starts: the selection it began with. */
+private data class ExtendStart(val range: SelectedRange, val spine: Int, val percentage: Double)
+
 private enum class Kind { EPUB, PDF, IMAGES }
 
 /**
@@ -97,11 +100,13 @@ class ReaderActivity : AppCompatActivity() {
         /** A highlight to open the book at. */
         const val EXTRA_ANNOTATION = "annotation"
         private const val HIGHLIGHTS = "highlights"
+        private const val READ_POINT = "read-point"
         private const val HIGHLIGHT_ITEM = 3
         private const val NOTE_ITEM = 4
         private const val TAG = "navigator"
         private const val MARK_ITEM = 1
         private const val COPY_ITEM = 2
+        private const val EXTEND_ITEM = 5
     }
 
     private lateinit var book: LocalBook
@@ -113,6 +118,8 @@ class ReaderActivity : AppCompatActivity() {
     private var spine = Spine.SAME
     private var navigator: VisualNavigator? = null
     private var scripts: String? = null
+    /** Set while a highlight is being taken on to another page, until the word where it ends is tapped. */
+    private var extendFrom: ExtendStart? = null
 
     /** Positions are saved only once reading moves away from where the book opened. */
     private var ready = false
@@ -153,6 +160,7 @@ class ReaderActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    extendFrom != null -> stopExtending()
                     ui.sheet != null -> ui.sheet = null
                     ui.visible -> showBars(false)
                     else -> finish()
@@ -198,6 +206,10 @@ class ReaderActivity : AppCompatActivity() {
                 initialPreferences = epubPreferences(),
                 configuration = EpubNavigatorFragment.Configuration {
                     selectionActionModeCallback = selectionCallback
+                    decorationTemplates = decorationTemplates.copy().apply {
+                        set(ReadPointStyle::class, ReadPointStyle.template())
+                        set(NoteMarkStyle::class, NoteMarkStyle.template())
+                    }
                 },
             )
             Kind.PDF -> PdfNavigatorFactory(pub, PdfiumEngineProvider()).createFragmentFactory(initialLocator = initial)
@@ -212,6 +224,15 @@ class ReaderActivity : AppCompatActivity() {
         supportFragmentManager.commitNow { add(container.id, fragmentClass, null, TAG) }
         val nav = supportFragmentManager.findFragmentByTag(TAG) as VisualNavigator
         navigator = nav
+        // Before the page-turning edges: while a highlight goes on to another page, a tap
+        // anywhere marks where it ends (pages turn with a swipe or the volume keys)
+        nav.addInputListener(object : InputListener {
+            override fun onTap(event: TapEvent): Boolean {
+                if (extendFrom == null) return false
+                lifecycleScope.launch { extendTo() }
+                return true
+            }
+        })
         (nav as? OverflowableNavigator)?.let { nav.addInputListener(DirectionalNavigationAdapter(it)) }
         nav.addInputListener(object : InputListener {
             override fun onTap(event: TapEvent): Boolean {
@@ -247,7 +268,9 @@ class ReaderActivity : AppCompatActivity() {
             }
         }
 
-        if (xpointerStart != null) goToXPointer(pub, xpointerStart, highlight = xpointerStart.manual && start.fromDevice != null)
+        if (xpointerStart != null) goToXPointer(pub, xpointerStart)
+        watchReadPoint()
+        showReadPoint(start.point)
         start.fromDevice?.let {
             Snackbar.make(root, getString(R.string.continuing_from, it), Snackbar.LENGTH_LONG).show()
         }
@@ -320,7 +343,9 @@ class ReaderActivity : AppCompatActivity() {
         val decorations = list.mapNotNull { a ->
             val locator = locatorOf(a)?.takeIf { a.text.isNotBlank() } ?: return@mapNotNull null
             val tint = io.github.danielpereod.opdshelf.data.Annotation.argb(a.color)
-            val style = if (a.style == "underscore" || a.style == "strikeout") org.readium.r2.navigator.Decoration.Style.Underline(tint)
+            // A note without highlight: a dotted line under its words
+            val style = if (a.isNote) NoteMarkStyle()
+            else if (a.style == "underscore" || a.style == "strikeout") org.readium.r2.navigator.Decoration.Style.Underline(tint)
             else org.readium.r2.navigator.Decoration.Style.Highlight(tint)
             org.readium.r2.navigator.Decoration(id = a.id, locator = locator, style = style)
         }
@@ -333,24 +358,70 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private suspend fun highlightSelection(withNote: Boolean) {
-        val epub = navigator as? EpubNavigatorFragment ?: return
-        val selection = epub.currentSelection() ?: return
+        val (range, locator, _) = selectedRange() ?: return
+        saveHighlight(
+            range.copy(text = range.text.ifBlank { locator.text.highlight.orEmpty() }),
+            (locator.locations.totalProgression ?: ui.progression.toDouble()), withNote,
+        )
+    }
+
+    /** The selected text as a highlight, with Readium's locator and the spine number of its chapter. Clears the selection. */
+    private suspend fun selectedRange(): Triple<SelectedRange, Locator, Int>? {
+        val epub = navigator as? EpubNavigatorFragment ?: return null
+        val selection = epub.currentSelection() ?: return null
         val locator = selection.locator
-        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return
-        val range = js("OPDShelf.selectionRange(${spine.spineIndex(index)})")
-            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return
+        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return null
+        val chapter = spine.spineIndex(index)
+        val range = js("OPDShelf.selectionRange($chapter)")
+            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return null
         epub.clearSelection()
+        return Triple(range, locator, chapter)
+    }
+
+    // A highlight that goes on to another page, as in KOReader: select where it starts,
+    // choose "Continue on another page", turn pages and tap the word where it ends
+
+    private suspend fun startExtending() {
+        val (range, locator, chapter) = selectedRange() ?: return
+        extendFrom = ExtendStart(range, chapter, locator.locations.totalProgression ?: ui.progression.toDouble())
+        showBars(false)
+        ui.extending = true
+    }
+
+    private fun stopExtending() {
+        extendFrom = null
+        ui.extending = false
+    }
+
+    private suspend fun extendTo() {
+        val start = extendFrom ?: return
+        val locator = navigator?.currentLocator?.value ?: return
+        val index = publication?.readingOrder?.indexOfFirstWithHref(locator.href) ?: return
+        val chapter = spine.spineIndex(index)
+        if (chapter != start.spine) {
+            Snackbar.make(root, R.string.extend_other_chapter, Snackbar.LENGTH_SHORT).show()
+            return
+        }
+        // A tap away from the text (a margin, a picture) leaves it waiting for another one
+        val range = js("OPDShelf.extendTo(${json.encodeToString(start.range)}, $chapter)")
+            ?.let { runCatching { json.decodeFromString<SelectedRange>(it) }.getOrNull() } ?: return
+        stopExtending()
+        saveHighlight(range, start.percentage, withNote = false)
+    }
+
+    private fun saveHighlight(range: SelectedRange, percentage: Double, withNote: Boolean) {
         val annotation = io.github.danielpereod.opdshelf.data.Annotation(
             id = io.github.danielpereod.opdshelf.data.Annotation.newId(),
-            text = range.text.ifBlank { locator.text.highlight.orEmpty() }.take(8000),
+            text = range.text.take(8000),
             color = prefs.getString("highlight_color", "yellow") ?: "yellow",
             pos0 = range.pos0,
             pos1 = range.pos1,
             context = range.context,
             chapter = ui.chapter.orEmpty(),
-            percentage = (locator.locations.totalProgression ?: ui.progression.toDouble()).coerceIn(0.0, 1.0),
-        )
+            percentage = percentage.coerceIn(0.0, 1.0),
+        ).asKind(note = withNote)
         if (withNote) {
+            // "Note": a note on the words, not highlighted unless chosen in the editor
             ui.editingNew = true
             ui.editing = annotation
         } else {
@@ -390,7 +461,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun linkOf(pub: Publication, xpointer: String) =
         pub.readingOrder.getOrNull(spine.readingOrderIndex(spineIndex(xpointer)))
 
-    private suspend fun goToXPointer(pub: Publication, position: Position, highlight: Boolean) {
+    private suspend fun goToXPointer(pub: Publication, position: Position) {
         val epub = navigator as? EpubNavigatorFragment ?: return
         val link = linkOf(pub, position.progress) ?: return
         withTimeoutOrNull(5000) { epub.currentLocator.first { it.href == link.url() } } ?: return
@@ -405,10 +476,6 @@ class ReaderActivity : AppCompatActivity() {
                 locations = Locator.Locations(progression = progression),
             )
         )
-        if (highlight) {
-            delay(500)
-            js("OPDShelf.highlight(${quote(position.progress)}, ${contextJson(position.context)})")
-        }
     }
 
     /** The page on screen now, and the last one saved: the debounce below can still be waiting when the reader closes. */
@@ -485,8 +552,9 @@ class ReaderActivity : AppCompatActivity() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             menu.add(Menu.NONE, HIGHLIGHT_ITEM, 0, R.string.highlight)
             menu.add(Menu.NONE, NOTE_ITEM, 1, R.string.add_note)
-            menu.add(Menu.NONE, MARK_ITEM, 2, R.string.set_last_position)
-            menu.add(Menu.NONE, COPY_ITEM, 3, android.R.string.copy)
+            menu.add(Menu.NONE, EXTEND_ITEM, 2, R.string.extend_highlight)
+            menu.add(Menu.NONE, MARK_ITEM, 3, R.string.set_last_position)
+            menu.add(Menu.NONE, COPY_ITEM, 4, android.R.string.copy)
             return true
         }
 
@@ -496,6 +564,10 @@ class ReaderActivity : AppCompatActivity() {
             when (item.itemId) {
                 HIGHLIGHT_ITEM, NOTE_ITEM -> lifecycleScope.launch {
                     highlightSelection(withNote = item.itemId == NOTE_ITEM)
+                    mode.finish()
+                }
+                EXTEND_ITEM -> lifecycleScope.launch {
+                    startExtending()
                     mode.finish()
                 }
                 MARK_ITEM -> lifecycleScope.launch {
@@ -527,10 +599,54 @@ class ReaderActivity : AppCompatActivity() {
             manual = true,
         )
         app.sync.save(book.document, position, locator.toJSON().toString(), now = true)
+        showReadPoint(app.store.point(book.document))
         // Kept until reading moves on, like KOReader does
         baseline = epub.currentLocator.value
         dismissHint()
         Snackbar.make(root, R.string.last_position_set, Snackbar.LENGTH_LONG).show()
+    }
+
+    // -----------------------------------------------------------------------
+    // The last point set by hand, marked in the text until another one replaces it
+
+    private var readPoint: Position? = null
+
+    private suspend fun showReadPoint(point: Position?) {
+        val nav = navigator as? EpubNavigatorFragment ?: return
+        val pub = publication ?: return
+        val manual = point?.takeIf { it.manual }
+        readPoint = manual
+        val text = manual?.let { readPointText(it) }
+        val link = manual?.let { linkOf(pub, it.progress) }
+        val decoration = if (manual != null && text != null && link != null) {
+            org.readium.r2.navigator.Decoration(
+                id = "read-point",
+                locator = Locator(
+                    href = link.url(),
+                    mediaType = link.mediaType ?: MediaType.XHTML,
+                    locations = Locator.Locations(totalProgression = manual.percentage),
+                    text = Locator.Text(before = text.first, highlight = text.second, after = text.third),
+                ),
+                style = ReadPointStyle(),
+            )
+        } else null
+        nav.applyDecorations(listOfNotNull(decoration), READ_POINT)
+    }
+
+    /** Tapping the point says when and where it was set. */
+    private fun watchReadPoint() {
+        (navigator as? org.readium.r2.navigator.DecorableNavigator)?.addDecorationListener(
+            READ_POINT,
+            object : org.readium.r2.navigator.DecorableNavigator.Listener {
+                override fun onDecorationActivated(event: org.readium.r2.navigator.DecorableNavigator.OnActivatedEvent): Boolean {
+                    val point = readPoint ?: return false
+                    val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(point.timestamp * 1000))
+                    Snackbar.make(root, getString(R.string.read_point_info, point.device.ifEmpty { "?" }, time), Snackbar.LENGTH_LONG).show()
+                    return true
+                }
+            },
+        )
     }
 
     private suspend fun copySelection() {
@@ -632,6 +748,8 @@ class ReaderActivity : AppCompatActivity() {
 
         override fun dismissHint() = this@ReaderActivity.dismissHint()
 
+        override fun cancelExtending() = stopExtending()
+
         override fun toggleBookmark() {
             val locator = navigator?.currentLocator?.value ?: return
             val current = ui.currentBookmark
@@ -716,14 +834,14 @@ class ReaderActivity : AppCompatActivity() {
 
         override fun delete(annotation: io.github.danielpereod.opdshelf.data.Annotation) {
             app.sync.annotate(book.document, annotation.copy(deleted = true))
-            Snackbar.make(root, R.string.highlight_deleted, Snackbar.LENGTH_LONG)
+            Snackbar.make(root, if (annotation.isNote) R.string.note_deleted else R.string.highlight_deleted, Snackbar.LENGTH_LONG)
                 .setAction(R.string.undo) { app.sync.annotate(book.document, annotation.copy(deleted = false)) }
                 .show()
         }
 
         override fun shareAnnotations() {
             val text = io.github.danielpereod.opdshelf.data.annotationsMarkdown(
-                book.title, book.authors.joinToString(", "), ui.annotations, getString(R.string.no_chapter),
+                book.title, book.authors.joinToString(", "), ui.annotations, getString(R.string.no_chapter), getString(R.string.note_on),
             )
             startActivity(
                 android.content.Intent.createChooser(

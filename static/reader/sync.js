@@ -114,24 +114,41 @@
 
     // Where to open the book: { record, from } where `from` names the other
     // device the position comes from, when it is not where this browser was.
+    // `point` is the last point set by hand, which the reader marks in the text.
     async function load() {
       const local = readLocal();
       let server;
       try {
-        server = (await request('GET')).current;
+        const answer = await request('GET');
+        server = answer.current;
+        // Not over a point set here offline that is still to be sent
+        if (!(local && local.pending && local.record.manual)) keepPoint(answer.point);
         showState(settled());
       } catch {
         if (documentId) showState('offline');
-        return { record: local ? local.record : null, from: null };
+        return { record: local ? local.record : null, from: null, point: point() };
       }
       if (local && local.pending) {
         flush();
-        if (!server || inServerTime(local.record.timestamp) >= server.timestamp) return { record: local.record, from: null };
+        if (!server || inServerTime(local.record.timestamp) >= server.timestamp) return { record: local.record, from: null, point: point() };
       }
-      if (!server) return { record: local ? local.record : null, from: null };
+      if (!server) return { record: local ? local.record : null, from: null, point: point() };
       writeLocal({ record: server, pending: false });
       const moved = !local || local.record.progress !== server.progress || local.record.cfi !== server.cfi;
-      return { record: server, from: server.device_id !== me && moved ? server.device : null };
+      return { record: server, from: server.device_id !== me && moved ? server.device : null, point: point() };
+    }
+
+    // The last point set by hand, also kept in this browser to show it offline
+    const pointKey = 'opdshelf:point:' + documentId;
+    let pointMemory = null;
+    function point() {
+      if (pointMemory || !documentId) return pointMemory;
+      try { return JSON.parse(storeGet(pointKey)) || null; } catch { return null; }
+    }
+    function keepPoint(record) {
+      if (!record || !record.manual) return;
+      pointMemory = record;
+      if (documentId) storeSet(pointKey, JSON.stringify(record));
     }
 
     // Saves a position: { progress, percentage, cfi?, context?, manual? }
@@ -147,6 +164,7 @@
       if (position.context) record.context = position.context;
       if (position.manual) record.manual = true;
       writeLocal({ record, pending: true });
+      if (position.manual) keepPoint(record);
       if (documentId) showState('pending');
       clearTimeout(timer);
       if (position.manual) return flush();
@@ -190,6 +208,7 @@
           // Not over a position of this browser that is waiting to be sent and is newer
           const local = readLocal();
           if (!(local && local.pending && inServerTime(local.record.timestamp) >= record.timestamp)) writeLocal({ record, pending: false });
+          keepPoint(record);
           onRemote(record);
         });
         source.addEventListener('annotations', (e) => {
@@ -220,7 +239,7 @@
       if (document.visibilityState === 'hidden') flush(true);
     });
 
-    return { load, save, flush, follow };
+    return { load, save, flush, follow, point };
   }
 
   // The message shown when another device moved on, with a button to go there

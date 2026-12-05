@@ -209,10 +209,12 @@ check(put.manual == true and put.progress == xp(12) and put.device_id == "KOBO-I
 check(put.context.selected == "w12 w13" and put.context.before:match("w11$") and put.context.after:match("^w12"), "with the text around it")
 check(put.timestamp and put.sent_at and put.percentage == 0.06, "and the time it was read and sent")
 check(shown[#shown].text:match("Last position set"), "confirms it")
+check(p.point == xp(12) and doc_settings:readSetting("opdshelf_point") == xp(12), "keeps the point to draw it on the page")
 
 -- 3. Turning pages sends the position a few seconds later
 page_first = 21; p:onPageUpdate()
 check(doc_settings:readSetting("opdshelf_mark") == nil, "leaving the marked page forgets the mark")
+check(p.point == xp(12), "but the point stays drawn until another one replaces it")
 check(#scheduled == 1 and scheduled[1].s == 3, "schedules sending the position")
 page_first = 41; p:onPageUpdate()
 check(#scheduled == 1, "only once while turning pages")
@@ -327,6 +329,7 @@ p:onStreamEvent("progress", cjson.encode({ document = "DOCHASH",
 check(shown[#shown].kind == "confirm" and shown[#shown].text:match("A point to continue this book from was set on Firefox"), "offers to go to a point set on another device")
 shown[#shown].ok_callback()
 check(events[#events].name == "GotoXPointer" and events[#events].args[1] == xp(50), "goes there")
+check(p.point == xp(50), "a point set on another device replaces the one drawn")
 check(selection_drawn and selection_drawn[1] == xp(50) and selection_drawn[2] == xp(53), "and highlights the marked words")
 check(p:position() == xp(50), "the point is the position while it is on screen")
 runScheduled()
@@ -538,6 +541,18 @@ check(last().url == "http://new.example/apps/versions.json" and shown[#shown].te
 respond(200, { koreader = { version = 202602020000 } })
 q:checkForUpdate(false)
 check(shown[#shown].kind == "confirm" and shown[#shown].text:find("2026-02-02 00:00", 1, true), "offers a newer version")
+shown[#shown].cancel_callback()
+local asked = #shown
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(false)
+check(#shown == asked, "after Later, the next starts do not ask again")
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(true)
+check(#shown == asked + 1 and shown[#shown].kind == "confirm", "but the menu still offers it")
+state():saveSetting("update_snoozed_at", os.time() - 4 * 24 * 3600)
+respond(200, { koreader = { version = 202602020000 } })
+q:checkForUpdate(false)
+check(#shown == asked + 2 and shown[#shown].kind == "confirm", "and a few days later it asks again")
 
 local fs = {
     exists = exists,
@@ -655,6 +670,25 @@ do
     check(not Notes.track({}, snapshot, 30, function() return "x" end) and not snapshot.w9.deleted, "nor deleted for not being in the book")
     local changed = { id = "w9", text = "elsewhere", color = "red", style = "lighten", pos0 = "/body/x", pos1 = "/body/y", updated = 40 }
     check(#Notes.merge({}, { changed }, snapshot, true).add == 1, "but it is when the server's version changes")
+end
+
+-- 16b. Notes on words that are not highlighted: underlined here, still notes on the way back
+do
+    local Notes = dofile(plugin_dir .. "/opdshelf_notes.lua")
+    local server = { id = "w5", kind = "note", text = "words", note = "**Idea**", color = "yellow", style = "underscore",
+        pos0 = xp(1), pos1 = xp(2), updated = 50, created = 50 }
+    local item = Notes.fromServer(server)
+    check(item.drawer == "underscore" and item.opdshelf_kind == "note", "a note shows as an underline")
+    check(Notes.signature(item) == Notes.signature(server), "and is agreed on as it is")
+    local back = Notes.toServer(item, { device = "Kobo", device_id = "KOBO-ID" })
+    check(back.kind == "note" and back.note == "**Idea**", "sent back as a note")
+    item.drawer = "lighten"
+    check(Notes.toServer(item, {}).kind == "highlight", "changing its style here makes it a highlight")
+    check(Notes.signature(item) ~= Notes.signature(server), "which is a change to send")
+    local plain = { opdshelf_id = "h3", text = "t", color = "yellow", drawer = "underscore", pos0 = xp(1), pos1 = xp(2) }
+    check(Notes.toServer(plain, {}).kind == "highlight", "an underline made in KOReader stays a highlight")
+    check(Notes.signature(plain) == table.concat({ xp(1), xp(2), "yellow", "underscore", "" }, "\1"),
+        "highlights keep the signature they had, so nothing is sent again after updating")
 end
 
 -- 17. Highlights with a clock that is wrong: times are compared in the server's clock
@@ -816,6 +850,14 @@ for _i, name in ipairs({ "main", "opdshelf_browser", "opdshelf_home", "opdshelf_
         end
     end
 end
+-- The point drawn on the page: a bar before the first word, with a flag into the margin
+local Point = dofile(plugin_dir .. "/opdshelf_point.lua")
+local spot = Point.layout({ x = 100, y = 40, w = 30, h = 20 }, 3)
+check(spot.bar.x + spot.bar.w < 100 and spot.bar.y == 40 and spot.bar.h == 20, "the bar is just before the word, as tall as its line")
+check(spot.head.x + spot.head.w == spot.bar.x + spot.bar.w and spot.head.y == 40, "the flag sits at the top of the bar, into the margin")
+check(Point.layout({ x = 1, y = 0, w = 10, h = 20 }, 3).head.x == 0, "never off the screen")
+check(Point.layout({ x = 1, y = 0, w = 0, h = 0 }, 3) == nil, "nothing for an empty box")
+
 check(#missing == 0, "every text has its Spanish version" .. (#missing > 0 and (":\n  " .. table.concat(missing, "\n  ")) or ""))
 
 print("all good")

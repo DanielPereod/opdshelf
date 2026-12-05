@@ -93,8 +93,10 @@ class ReadingSync(
         // Waits for the server only a moment: the book opens on this device's position meanwhile
         // (a server that is down or slow must not leave the reader blank for half a minute)
         val answer = withTimeoutOrNull(START_WAIT_MS) { runCatching { api.bookProgress(document) }.getOrNull() }
-            ?: return StartPosition(local?.position, local?.locator, null)
+            ?: return StartPosition(local?.position, local?.locator, null, store.point(document))
         answer.mark?.let { store.adoptMarks(mapOf(document to it)) }
+        // Not over a point set here offline that the server does not have yet
+        if (answer.point != null && !(local?.pending == true && local.position.manual)) store.savePoint(document, answer.point)
         val server = answer.current
         if (local?.pending == true) schedule()
         val start = chooseStart(local, server, settings.deviceId)
@@ -104,7 +106,7 @@ class ReadingSync(
             store.savePosition(document, LocalPosition(server, pending = false, locator = start.locator))
             store.setPercentage(document, server.percentage, server.timestamp)
         }
-        return start
+        return start.copy(point = store.point(document))
     }
 
     /** Saves a position and sends it when possible. */
@@ -115,6 +117,7 @@ class ReadingSync(
             timestamp = System.currentTimeMillis() / 1000,
         )
         store.savePosition(document, LocalPosition(stamped, pending = true, locator = locator))
+        if (stamped.manual) store.savePoint(document, stamped)
         store.setPercentage(document, stamped.percentage)
         _status.update { it.copy(pending = pendingCount()) }
         schedule(if (now) 0 else 2)
@@ -124,7 +127,11 @@ class ReadingSync(
     fun annotate(document: String, annotation: Annotation): Annotation {
         val now = ServerClock.now()
         val before = store.annotations(document).find(annotation.id)
+        // The kind always goes, so the server never keeps an older one
+        val kind = annotation.kind.ifEmpty { Annotation.HIGHLIGHT }
         val stamped = annotation.copy(
+            kind = kind,
+            style = if (kind == Annotation.NOTE) "underscore" else annotation.style,
             updated = maxOf(now, before?.updated ?: 0),
             created = annotation.created.takeIf { it > 0 } ?: before?.created ?: now,
             device = settings.deviceName,

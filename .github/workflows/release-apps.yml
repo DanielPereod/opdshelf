@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CHANNEL: ${{ github.ref_name == 'beta' && 'beta' || 'latest' }}
@@ -25,21 +26,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Published only from a commit whose CI passed
-  ci:
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Wait for the CI of this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/wait-for-ci.sh
-
+  # Each job builds while the CI of the commit runs and publishes only once
+  # it passed
   koreader:
-    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,13 +45,17 @@ jobs:
         working-directory: koreader
         run: zip -r ../opdshelf.koplugin.zip opdshelf.koplugin
 
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-ci.sh
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/publish-release.sh "koreader-$CHANNEL" "OPDShelf for KOReader" opdshelf.koplugin.zip
 
   android:
-    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +99,21 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../opdshelf.apk
 
+      # The app asks its server for this file to know when to offer an update.
+      # Without the release key the APK is the separate "OPDShelf test" app.
+      - name: Version file
+        run: |
+          package=io.github.danielpereod.opdshelf
+          [ -n "${ANDROID_KEYSTORE:-}" ] || package="$package.test"
+          jq -n --argjson version "$APP_VERSION_CODE" --arg name "$APP_VERSION_NAME" --arg package "$package" \
+            '{version: $version, name: $name, package: $package}' > opdshelf.apk.json
+
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-ci.sh
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/publish-release.sh "android-$CHANNEL" "OPDShelf for Android" opdshelf.apk
+        run: .github/scripts/publish-release.sh "android-$CHANNEL" "OPDShelf for Android" opdshelf.apk opdshelf.apk.json

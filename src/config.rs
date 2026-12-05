@@ -31,6 +31,9 @@ pub struct Config {
     pub scan_interval_secs: u64,
     pub openlibrary_url: String,
     pub google_books_url: String,
+    /// Folder of BOOKS_DIR where articles saved from a web address go. Its books are listed
+    /// apart from the rest, as articles.
+    pub articles_folder: String,
 }
 
 impl Config {
@@ -75,6 +78,9 @@ impl Config {
             scan_interval_secs: get("SCAN_INTERVAL").and_then(|v| v.parse().ok()).unwrap_or(600),
             openlibrary_url: get("OPENLIBRARY_URL").unwrap_or_else(|| "https://openlibrary.org".into()),
             google_books_url: get("GOOGLE_BOOKS_URL").unwrap_or_else(|| "https://www.googleapis.com".into()),
+            articles_folder: get("ARTICLES_FOLDER")
+                .and_then(|f| crate::paths::sanitize(f.trim_matches(['/', '\\'])))
+                .unwrap_or_else(|| "Articles".into()),
             host: get("HOST").unwrap_or_else(|| "0.0.0.0".into()),
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(3000),
             books_dir,
@@ -134,6 +140,12 @@ mod tests {
         assert!(cfg.watch);
         assert_eq!(cfg.data_dir, PathBuf::from("./books/.opdshelf"));
         assert!(!config(&[("WATCH", "false")]).watch);
+        assert_eq!(cfg.articles_folder, "Articles");
+        assert_eq!(
+            config(&[("ARTICLES_FOLDER", "/Read later/")]).articles_folder,
+            "Read later"
+        );
+        assert_eq!(config(&[("ARTICLES_FOLDER", "../x")]).articles_folder, "Articles");
     }
 
     #[test]

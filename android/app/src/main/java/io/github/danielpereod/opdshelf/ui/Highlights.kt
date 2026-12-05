@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,7 +79,8 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
     val books by library.books.collectAsState()
     var state by remember { mutableStateOf<HighlightsState>(HighlightsState.Loading) }
     var query by rememberSaveable { mutableStateOf("") }
-    var onlyNotes by rememberSaveable { mutableStateOf(false) }
+    // null, "highlights", "notes" or "with-note"
+    var show by rememberSaveable { mutableStateOf<String?>(null) }
     var color by rememberSaveable { mutableStateOf<String?>(null) }
     var book by rememberSaveable { mutableStateOf<String?>(null) }
     var shown by rememberSaveable { mutableIntStateOf(PAGE) }
@@ -97,7 +99,8 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
         books.firstOrNull { it.document == h.document }?.let { local -> openAt(context, local, h) }
     }
     val share: (LibraryHighlight) -> Unit = { h ->
-        val text = "“${h.text.trim()}”" + (h.title?.let { " — $it" } ?: "") + (if (h.hasNote) "\n\n${h.note.trim()}" else "")
+        val source = "“${h.text.trim()}”" + (h.title?.let { " — $it" } ?: "")
+        val text = if (h.isNote) "${h.note.trim()}\n\n$source" else source + (if (h.hasNote) "\n\n${h.note.trim()}" else "")
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
     val local = books.map { it.document }.toSet()
@@ -118,10 +121,18 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
             } else {
                 val q = query.trim().lowercase()
                 val filtered = s.all.filter { h ->
-                    (book == null || h.document == book) && (!onlyNotes || h.hasNote) && (color == null || h.color == color) &&
+                    (book == null || h.document == book) && (color == null || (h.color == color && !h.isNote)) &&
+                        when (show) {
+                            "highlights" -> !h.isNote
+                            "notes" -> h.isNote
+                            "with-note" -> !h.isNote && h.hasNote
+                            else -> true
+                        } &&
                         (q.isEmpty() || "${h.text} ${h.note} ${h.chapter} ${h.title} ${h.authors}".lowercase().contains(q))
                 }
-                val used = Annotation.COLORS.keys.filter { c -> s.all.any { it.color == c } }
+                val used = Annotation.COLORS.keys.filter { c -> s.all.any { it.color == c && !it.isNote } }
+                val lone = s.all.count { it.isNote }
+                val marks = s.all.size - lone
                 val column = Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = edgePadding)
                 LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (s.review.isNotEmpty()) {
@@ -140,21 +151,29 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
                         Column(column.padding(top = Space.xl)) {
                             SectionTitle(stringResource(R.string.library_highlights))
                             Text(
-                                pluralStringResource(R.plurals.highlights_count, s.all.size, s.all.size, s.all.count { it.hasNote }),
+                                listOfNotNull(
+                                    if (marks > 0) pluralStringResource(R.plurals.highlights_count, marks, marks, s.all.count { !it.isNote && it.hasNote }) else null,
+                                    if (lone > 0) pluralStringResource(R.plurals.notes_count, lone, lone) else null,
+                                ).joinToString(" · "),
                                 color = shelf.muted, fontSize = TextSize.bodySmall,
                             )
                             Spacer(Modifier.height(Space.m))
                             SearchBox(query, { query = it; shown = PAGE }, stringResource(R.string.search_highlights), {}, Modifier.fillMaxWidth())
                             Spacer(Modifier.height(Space.s))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                                Pill(stringResource(R.string.all_highlights), !onlyNotes && color == null && book == null) {
-                                    onlyNotes = false; color = null; book = null; shown = PAGE
+                                Pill(stringResource(R.string.all_highlights), show == null && color == null && book == null) {
+                                    show = null; color = null; book = null; shown = PAGE
                                 }
                                 book?.let { doc ->
                                     val title = s.all.firstOrNull { it.document == doc }?.title ?: stringResource(R.string.unknown_book)
                                     Pill("$title  ✕", true) { book = null; shown = PAGE }
                                 }
-                                Pill(stringResource(R.string.with_note), onlyNotes) { onlyNotes = !onlyNotes; shown = PAGE }
+                                val pick = { what: String -> show = if (show == what) null else what; shown = PAGE }
+                                if (lone > 0 && marks > 0) {
+                                    Pill(stringResource(R.string.only_highlights), show == "highlights") { pick("highlights") }
+                                    Pill(stringResource(R.string.only_notes), show == "notes") { pick("notes") }
+                                }
+                                Pill(stringResource(R.string.with_note), show == "with-note") { pick("with-note") }
                                 if (used.size > 1) used.forEach { c ->
                                     Pill(stringResource(colorNames[c] ?: R.string.color_yellow), color == c) {
                                         color = if (color == c) null else c; shown = PAGE
@@ -208,23 +227,33 @@ private fun HighlightCard(
     modifier: Modifier,
     onBook: (() -> Unit)? = null,
 ) {
-    val goTo = stringResource(R.string.go_to_highlight)
+    val goTo = stringResource(if (h.isNote) R.string.go_to_note else R.string.go_to_highlight)
     Row(
-        modifier.clip(RoundedCornerShape(8.dp)).background(shelf.pane).border(1.dp, shelf.line, RoundedCornerShape(8.dp))
+        modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).background(shelf.pane)
+            .border(1.dp, shelf.line, RoundedCornerShape(8.dp))
             .then(if (onDevice) Modifier.clickable(onClickLabel = goTo) { onOpen(h) } else Modifier),
     ) {
-        Box(Modifier.width(4.dp).heightIn(min = 72.dp).padding(vertical = Space.m).background(highlightColor(h.color)))
+        if (h.isNote) DottedBar(shelf.muted, Modifier.padding(vertical = Space.m))
+        else Box(Modifier.width(4.dp).heightIn(min = 72.dp).fillMaxHeight().padding(vertical = Space.m).background(highlightColor(h.color)))
         Column(Modifier.weight(1f).padding(start = Space.m, top = Space.m, end = Space.xs, bottom = Space.xs)) {
-            Text(
-                h.text.trim().ifBlank { "—" }, color = shelf.fg, fontSize = TextSize.body, lineHeight = 23.sp, fontFamily = FontFamily.Serif,
-                maxLines = 10, overflow = TextOverflow.Ellipsis,
-            )
-            if (h.hasNote) {
-                Spacer(Modifier.height(Space.s))
+            if (h.isNote) {
+                MarkdownText(h.note.trim(), shelf.fg, TextSize.body, maxBlocks = 12)
+                if (h.text.isNotBlank()) {
+                    Spacer(Modifier.height(Space.s))
+                    NoteWords(h.text, maxLines = 3)
+                }
+            } else {
                 Text(
-                    h.note.trim(), color = shelf.fg, fontSize = TextSize.bodySmall, lineHeight = 20.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(shelf.soft).padding(Space.s),
+                    h.text.trim().ifBlank { "—" }, color = shelf.fg, fontSize = TextSize.body, lineHeight = 23.sp, fontFamily = FontFamily.Serif,
+                    maxLines = 10, overflow = TextOverflow.Ellipsis,
                 )
+                if (h.hasNote) {
+                    Spacer(Modifier.height(Space.s))
+                    MarkdownText(
+                        h.note.trim(), shelf.fg, TextSize.bodySmall, maxBlocks = 12, soft = shelf.pane,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(shelf.soft).padding(Space.s),
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = Space.xs)) {

@@ -214,6 +214,11 @@ impl Progress {
             .and_then(|h| current(h).cloned())
     }
 
+    /// The last point of a book set by hand, which readers mark in the text.
+    pub fn point(&self, document: &str) -> Option<Record> {
+        self.books.lock().unwrap().get(document).and_then(|h| point(h).cloned())
+    }
+
     /// Every saved position of a book, newest first.
     pub fn history(&self, document: &str) -> Vec<Record> {
         self.books.lock().unwrap().get(document).cloned().unwrap_or_default()
@@ -334,7 +339,23 @@ fn add(history: &mut Vec<Record>, record: Record) {
         .position(|r| r.timestamp <= record.timestamp)
         .unwrap_or(history.len());
     history.insert(at, record);
-    history.truncate(HISTORY);
+    if history.len() > HISTORY {
+        // The point set by hand stays until another one replaces it, however
+        // much is read after it, so readers can keep showing it
+        let newest = point(history).cloned();
+        history.truncate(HISTORY);
+        if let Some(p) = newest.filter(|p| !history.contains(p)) {
+            history[HISTORY - 1] = p;
+        }
+    }
+}
+
+/// The last point set by hand ("Set as last position"), on any device.
+fn point(history: &[Record]) -> Option<&Record> {
+    history
+        .iter()
+        .filter(|r| r.manual)
+        .reduce(|best, r| if r.timestamp > best.timestamp { r } else { best })
 }
 
 /// The position to continue from: the most recent one. Of two read in the
@@ -458,6 +479,27 @@ mod tests {
         let current = p.update("doc", mark, 1000).unwrap();
         assert!(current.manual);
         assert_eq!(current.progress, "a");
+    }
+
+    #[test]
+    fn the_point_set_by_hand_outlives_the_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Progress::open(dir.path());
+        let mut mark = update("phone", "here", 100);
+        mark.manual = true;
+        p.update("doc", mark, 1000).unwrap();
+        for i in 0..(HISTORY as i64 + 5) {
+            p.update("doc", update("web", &format!("page{i}"), 200 + i), 1000)
+                .unwrap();
+        }
+        assert_eq!(p.history("doc").len(), HISTORY);
+        assert_eq!(p.point("doc").unwrap().progress, "here");
+        assert_eq!(p.current("doc").unwrap().progress, format!("page{}", HISTORY + 4));
+        // A newer one replaces it
+        let mut other = update("web", "there", 900);
+        other.manual = true;
+        p.update("doc", other, 1000).unwrap();
+        assert_eq!(p.point("doc").unwrap().progress, "there");
     }
 
     #[test]

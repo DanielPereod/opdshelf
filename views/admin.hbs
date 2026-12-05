@@ -6,6 +6,9 @@
       <button type="button" class="nav-item" data-shelf="all" aria-current="true">
         <i class="fas fa-book"></i><span class="label">{{t "All books"}}</span><span class="count">{{total}}</span>
       </button>
+      <button type="button" class="nav-item" data-shelf="articles">
+        <i class="far fa-newspaper"></i><span class="label">{{t "Articles"}}</span><span class="count">{{articleCount}}</span>
+      </button>
       <button type="button" class="nav-item" data-shelf="reading">
         <i class="fas fa-book-open-reader"></i><span class="label">{{t "Reading"}}</span><span class="count" id="readingCount"></span>
       </button>
@@ -142,6 +145,9 @@
       {{#unless readOnly}}
       <button type="button" class="btn btn-primary" id="uploadBtn" aria-label="{{t "Upload"}}">
         <i class="fas fa-arrow-up-from-bracket"></i><span class="label">{{t "Upload"}}</span>
+      </button>
+      <button type="button" class="btn btn-primary" id="articleBtn" aria-label="{{t "Save article"}}" hidden>
+        <i class="fas fa-plus"></i><span class="label">{{t "Save article"}}</span>
       </button>
       {{/unless}}
     </header>
@@ -287,6 +293,21 @@
     <p class="muted upload-hint">{{t "Each book is uploaded on its own, and you can keep using the panel meanwhile."}}</p>
     <div class="dialog-actions">
       <button type="button" class="btn" data-close-dialog id="uploadCancel">{{t "Cancel"}}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="articleDialog">
+  <form class="dialog-body" id="articleForm">
+    <h2>{{t "Save an article"}}</h2>
+    <p class="muted">{{t "Paste the address of a web page. Its text and pictures are kept, without menus or ads, and saved as an EPUB you can read here, in KOReader or in the app."}}</p>
+    <label class="field" for="articleUrl"><span>{{t "Web address"}}</span>
+      <input type="text" inputmode="url" id="articleUrl" class="input" required autocomplete="off" spellcheck="false"
+        placeholder="https://"></label>
+    <p class="error-text" id="articleError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close-dialog>{{t "Cancel"}}</button>
+      <button type="submit" class="btn btn-primary" id="articleSave">{{t "Save"}}</button>
     </div>
   </form>
 </dialog>
@@ -452,14 +473,17 @@
   <ul id="uploadList"></ul>
 </section>
 
+<script src="/static/app/markdown.js?v={{v}}"></script>
 <script src="/static/app/notes.js?v={{v}}"></script>
 <script src="/static/app/menu.js?v={{v}}"></script>
-<script data-accept="{{accept}}" data-read-only="{{#if readOnly}}true{{/if}}">
+<script data-accept="{{accept}}" data-read-only="{{#if readOnly}}true{{/if}}" data-articles="{{articlesFolder}}">
   (function () {
     const $ = (id) => document.getElementById(id);
     const accepted = document.currentScript.dataset.accept.split(',');
     // A read-only books folder takes no uploads, moves or deletions
     const readOnly = document.currentScript.dataset.readOnly === 'true';
+    // Books in this folder are articles saved from the web, listed on their own shelf
+    const articlesFolder = document.currentScript.dataset.articles;
     function refuseReadOnly() {
       if (readOnly) showToast(t('The books folder is read-only: books cannot be uploaded, moved, renamed or deleted'));
       return readOnly;
@@ -478,6 +502,8 @@
     const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
     const within = (p, folder) => !folder || p === folder || p.startsWith(folder + '/');
+    const isArticle = (row) => Boolean(articlesFolder) && within(row.dataset.folder, articlesFolder);
+    const bookRows = () => rows.filter((r) => !isArticle(r));
     // Where `p` ends up when the book or folder `from` moves to `to`, or null
     const relocate = (p, from, to) => {
       if (p === from) return to;
@@ -602,7 +628,7 @@
       $('moreBooks').textContent = t('Show {n} more', { n: Math.min(left, PAGE) });
     }
     if ($('moreBooks')) $('moreBooks').addEventListener('click', () => { limit += PAGE; renderRows(); });
-    $('recentCount').textContent = rows.filter((r) => Date.parse(r.dataset.added) > weekAgo).length;
+    $('recentCount').textContent = bookRows().filter((r) => Date.parse(r.dataset.added) > weekAgo).length;
 
     // Authors, series and formats shelves, from the books on the page. They are
     // drawn again when books come, go or change, so the shelf shown stays marked.
@@ -652,11 +678,12 @@
       return o;
     }));
     function buildAllShelves() {
-      const series = rows.map((r) => r.dataset.series).filter(Boolean);
-      buildShelves($('authorsGroup'), $('authorShelves'), 'author', rows.flatMap(authorsOf));
+      const books = bookRows();
+      const series = books.map((r) => r.dataset.series).filter(Boolean);
+      buildShelves($('authorsGroup'), $('authorShelves'), 'author', books.flatMap(authorsOf));
       buildShelves($('seriesGroup'), $('seriesShelves'), 'series', series);
-      buildShelves($('formatsGroup'), $('formatShelves'), 'format', rows.map((r) => r.dataset.format).filter(Boolean), true);
-      fillList('authorOptions', rows.flatMap(authorsOf));
+      buildShelves($('formatsGroup'), $('formatShelves'), 'format', books.map((r) => r.dataset.format).filter(Boolean), true);
+      fillList('authorOptions', books.flatMap(authorsOf));
       fillList('seriesOptions', series);
     }
     if (list) buildAllShelves();
@@ -699,6 +726,9 @@
     function inShelf(row) {
       const d = row.dataset;
       const p = progress.get(d.path);
+      // Articles have a shelf of their own, and show in their folder, but not with the books
+      if (state.shelf === 'articles') return isArticle(row);
+      if (state.shelf !== 'folder' && isArticle(row)) return false;
       switch (state.shelf) {
         case 'reading': return isReading(p);
         case 'finished': return isFinished(p);
@@ -717,6 +747,7 @@
       reading: [t('Nothing in progress'), t('Books you start on any device show up here.')],
       finished: [t('No finished books yet'), t('Books read to the end on any device show up here.')],
       notstarted: [t('Every book is started'), t('Books that no device has opened yet show up here.')],
+      articles: [t('No articles yet'), t('Save a web page with Save article, or share it from the Android app.')],
     };
 
     function refresh(keepPage) {
@@ -813,6 +844,10 @@
       $('shelfTitle').textContent = button.querySelector('.label').textContent;
       const folder = state.shelf === 'folder' ? state.value : '';
       $('folderMenuBtn').hidden = !folder;
+      if ($('articleBtn')) {
+        $('articleBtn').hidden = state.shelf !== 'articles';
+        $('uploadBtn').hidden = state.shelf === 'articles';
+      }
       $('dropOverlayTarget').textContent = folder || libraryRoot;
       $('uploadFolder').value = folder;
       const url = new URL(location.href);
@@ -914,17 +949,17 @@
     }
     function paintProgress() {
       rows.forEach((row) => { if (row.el) paintRow(row); });
-      const all = Array.from(progress.entries()).filter(([path]) => byPath.has(path));
+      const all = Array.from(progress.entries()).filter(([path]) => byPath.has(path) && !isArticle(byPath.get(path)));
       $('readingCount').textContent = all.filter(([, p]) => isReading(p)).length || '';
       $('finishedCount').textContent = all.filter(([, p]) => isFinished(p)).length || '';
-      $('notStartedCount').textContent = rows.filter((r) => isNotStarted(progress.get(r.dataset.path))).length || '';
+      $('notStartedCount').textContent = bookRows().filter((r) => isNotStarted(progress.get(r.dataset.path))).length || '';
     }
 
     function renderContinue() {
       const box = $('continue');
       const show = state.shelf === 'all' && !state.query.trim() && !$('books').closest('[hidden]');
       const reading = Array.from(progress.entries())
-        .filter(([path, p]) => byPath.has(path) && isReading(p))
+        .filter(([path, p]) => byPath.has(path) && !isArticle(byPath.get(path)) && isReading(p))
         .sort((a, b) => b[1].timestamp - a[1].timestamp)
         .slice(0, 8);
       box.hidden = !show || reading.length === 0;
@@ -2191,11 +2226,13 @@
     // The counts of the sidebar that come from the books of the page
     function libraryCounts() {
       const count = (shelf) => document.querySelector(`#side [data-shelf="${shelf}"] .count`);
-      count('all').textContent = rows.length;
-      const incomplete = rows.filter((r) => r.dataset.incomplete === '1').length;
+      const books = bookRows();
+      count('all').textContent = books.length;
+      count('articles').textContent = rows.length - books.length;
+      const incomplete = books.filter((r) => r.dataset.incomplete === '1').length;
       count('incomplete').textContent = incomplete || '';
       count('incomplete').classList.toggle('strong', incomplete > 0);
-      $('recentCount').textContent = rows.filter((r) => Date.parse(r.dataset.added) > weekAgo).length;
+      $('recentCount').textContent = books.filter((r) => Date.parse(r.dataset.added) > weekAgo).length;
       buildAllShelves();
     }
     // Books deleted on the server leave the page, which keeps its shelf, search and scroll
@@ -2529,6 +2566,45 @@
     $('uploadClose').addEventListener('click', () => { $('uploadTray').hidden = true; });
     window.addEventListener('beforeunload', (e) => { if (uploading()) e.preventDefault(); });
     $('uploadBtn')?.addEventListener('click', () => openUpload(currentFolder()));
+
+    // ------------------------------------------------------------ articles from a web address
+    function openArticle() {
+      if (refuseReadOnly()) return;
+      $('articleError').hidden = true;
+      $('articleUrl').value = '';
+      $('articleDialog').showModal();
+      $('articleUrl').focus();
+    }
+    $('articleBtn')?.addEventListener('click', openArticle);
+    $('articleForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('articleUrl').value.trim();
+      if (!url) return;
+      const button = $('articleSave');
+      const label = button.textContent;
+      button.disabled = true;
+      $('articleUrl').readOnly = true;
+      button.textContent = t('Saving…');
+      $('articleError').hidden = true;
+      try {
+        const saved = await api('/api/articles', { url });
+        $('articleDialog').close();
+        if (!list) { rememberView(); location.reload(); return; }
+        const data = await api('/api/books/rows', { paths: [saved.path] });
+        addBooks(data.books || [], data.folders || []);
+        showToast(saved.existing ? t('Already saved: {title}', { title: saved.title }) : t('Saved {title}', { title: saved.title }), {
+          label: t('Read'),
+          run: () => { location.href = '/read/' + encodePath(saved.path); },
+        });
+      } catch (err) {
+        $('articleError').textContent = err.message;
+        $('articleError').hidden = false;
+      } finally {
+        button.disabled = false;
+        button.textContent = label;
+        $('articleUrl').readOnly = false;
+      }
+    });
     function uploadTo(files, folder) {
       if (typeof folder === 'string') $('uploadFolder').value = folder;
       upload(files);

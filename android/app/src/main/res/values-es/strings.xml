@@ -20,6 +20,7 @@
     <string name="continuing_from">Continuando desde %1$s</string>
     <string name="set_last_position">Marcar como último punto</string>
     <string name="last_position_set">Último punto marcado. Los otros dispositivos abrirán el libro aquí.</string>
+    <string name="read_point_info">Tu último punto, marcado en %1$s (%2$s)</string>
     <string name="text_smaller">Texto más pequeño</string>
     <string name="text_larger">Texto más grande</string>
     <string name="theme">Tema</string>
@@ -236,12 +237,15 @@
     <string name="highlights_and_notes">Subrayados y notas</string>
     <string name="no_highlights">Aún no hay subrayados</string>
     <string name="no_highlights_text">Selecciona texto mientras lees para subrayarlo o añadir una nota. Los subrayados hechos en la web o en KOReader también aparecen aquí.</string>
-    <string name="note_hint">Escribe una nota…</string>
+    <string name="note_hint">Escribe una nota… Pulsa / para títulos, listas y más</string>
     <string name="edit_note">Editar la nota</string>
     <string name="new_note">Nueva nota</string>
     <string name="delete_highlight">Borrar el subrayado</string>
     <string name="highlight_deleted">Subrayado borrado</string>
     <string name="highlight_added">Subrayado</string>
+    <string name="extend_highlight">Seguir en otra página</string>
+    <string name="extend_hint">Pasa página y toca la palabra donde acaba el subrayado</string>
+    <string name="extend_other_chapter">Un subrayado no puede seguir en otro capítulo</string>
     <string name="share_highlights">Compartir subrayados</string>
     <string name="search_highlights">Buscar en subrayados y notas</string>
     <string name="with_note">Con nota</string>
@@ -260,6 +264,33 @@
     <string name="color_gray">Gris</string>
     <string name="highlight_color">Color</string>
     <plurals name="highlights_count"><item quantity="one">%1$d subrayado · %2$d con nota</item><item quantity="other">%1$d subrayados · %2$d con nota</item></plurals>
+    <plurals name="notes_count"><item quantity="one">%1$d nota</item><item quantity="other">%1$d notas</item></plurals>
+    <string name="note">Nota</string>
+    <string name="delete_note">Borrar la nota</string>
+    <string name="note_deleted">Nota borrada</string>
+    <string name="new_highlight">Nuevo subrayado</string>
+    <string name="highlight_the_words">Subrayar el texto</string>
+    <string name="note_needs_words">Escribe la nota, o activa «Subrayar el texto».</string>
+    <string name="only_highlights">Subrayados</string>
+    <string name="only_notes">Notas</string>
+    <string name="go_to_note">Ir a la nota</string>
+    <string name="note_on">Sobre</string>
+    <string name="md_text">Texto</string>
+    <string name="md_heading1">Título 1</string>
+    <string name="md_heading2">Título 2</string>
+    <string name="md_heading3">Título 3</string>
+    <string name="md_bullets">Lista con viñetas</string>
+    <string name="md_numbers">Lista numerada</string>
+    <string name="md_todo">Lista de tareas</string>
+    <string name="md_quote">Cita</string>
+    <string name="md_code">Código</string>
+    <string name="md_divider">Separador</string>
+    <string name="md_bold">Negrita</string>
+    <string name="md_italics">Cursiva</string>
+    <string name="md_strike">Tachado</string>
+    <string name="md_link">Enlace</string>
+    <string name="md_blocks">Bloques</string>
+    <string name="md_format">Formato</string>
     <string name="tab_highlights">Subrayados</string>
     <string name="daily_review">Repaso del día</string>
     <string name="daily_review_text">Unos pocos subrayados para releer, distintos cada día.</string>
@@ -360,4 +391,32 @@
     <string name="deselect_all">Deseleccionar todo</string>
     <!-- On a cover tile with no picture, when the format is unknown -->
     <string name="cover_book">Libro</string>
+    <!-- Artículos guardados desde una dirección web -->
+    <string name="section_articles">Artículos</string>
+    <string name="save_article">Guardar como artículo</string>
+    <string name="article_not_connected">Conecta primero con tu servidor para guardar artículos.</string>
+    <string name="article_saving">Guardando el artículo…</string>
+    <string name="article_saved">Guardado en Artículos: %1$s</string>
+    <string name="article_existing">Ya estaba en Artículos: %1$s</string>
+    <string name="article_failed">No se pudo guardar el artículo: %1$s</string>
+    <string name="error_article_url">Lo compartido no tiene ninguna dirección web.</string>
+    <string name="error_article_fetch">El servidor no pudo descargar la página. Comprueba que la web funciona.</string>
+    <string name="error_article_not_page">Esa dirección no es una página web.</string>
+    <string name="error_article_none">No se encontró ningún artículo en esa página.</string>
+    <string name="error_read_only">La carpeta de la biblioteca en el servidor es de solo lectura.</string>
+    <string name="empty_articles">Aún no hay artículos</string>
+    <string name="empty_articles_text">Comparte una página web desde el navegador con OPDShelf para guardarla aquí, lista para leer sin menús ni anuncios.</string>
+    <string name="update_title">Nueva versión de OPDShelf</string>
+    <string name="update_text">Está disponible la versión %1$s. ¿Descargarla e instalarla ahora?</string>
+    <string name="update_text_unnamed">Hay una versión nueva. ¿Descargarla e instalarla ahora?</string>
+    <string name="update_now">Actualizar</string>
+    <string name="later">Más tarde</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_to">Actualizar a %1$s</string>
+    <string name="update_to_unnamed">Instalar la versión nueva</string>
+    <string name="up_to_date">OPDShelf está al día.</string>
+    <string name="update_failed">No se pudo actualizar: %1$s</string>
+    <string name="update_check_failed">No se pudo buscar actualizaciones: %1$s</string>
+    <string name="update_invalid">El archivo descargado no es una actualización de esta app.</string>
 </resources>

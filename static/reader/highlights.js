@@ -1,6 +1,10 @@
 // Highlights and notes in the EPUB reader (epub.js), shared with KOReader and
 // the Android app through Notes.store (static/app/notes.js).
 //
+// A highlight colours its words and may carry a note. A note (`kind` "note")
+// is written on some words without highlighting them: a thin dotted line goes
+// under them instead, in the colour of the text. Notes are written in Markdown.
+//
 // A highlight is saved with KOReader's xpointers of its start and end, the
 // CFI of the range and the text around it. Highlights made elsewhere carry
 // only xpointers: they are placed when their chapter is shown, by following
@@ -73,8 +77,10 @@
       return fits() ? range : null;
     }
 
+    const isNote = (a) => a.kind === 'note';
+
     function look(a) {
-      return [a.color, a.style, document.getElementById('reader').dataset.paper].join(':');
+      return [a.kind, a.color, a.style, document.getElementById('reader').dataset.paper].join(':');
     }
 
     function draw(a, cfi) {
@@ -82,6 +88,11 @@
       const fill = FILL[a.color] || FILL.yellow;
       const onClick = (e) => { if (e && e.preventDefault) e.preventDefault(); edit(notes.get(a.id)); };
       const cls = 'hl-mark';
+      if (isNote(a)) {
+        rendition.annotations.underline(cfi, { id: a.id }, onClick, 'hl-note-mark', { 'stroke-opacity': 1 });
+        placed.set(a.id, { cfi, look: look(a), type: 'underline' });
+        return;
+      }
       if (a.style === 'underscore' || a.style === 'strikeout') {
         rendition.annotations.underline(cfi, { id: a.id }, onClick, cls, { stroke: fill, 'stroke-opacity': 0.9, 'stroke-width': 2 });
       } else {
@@ -134,9 +145,30 @@
       count.hidden = !n;
     }
 
+    // epub.js draws the marks when a chapter is put on screen, before the page's
+    // own style sheets (paper, typography, text size) are added, and only again
+    // if the page's width changes. Pictures and fonts that load later move the
+    // words too. Draw them again as soon as the layout changes: a ResizeObserver
+    // runs after the layout and before the next frame is painted, so the marks
+    // never show where the words were
+    function follow(view, contents) {
+      const doc = contents.document;
+      const again = () => { if (view.pane && view.contents) view.pane.render(); };
+      doc.addEventListener('load', again, true);
+      if (doc.fonts) doc.fonts.addEventListener('loadingdone', again);
+      const Watch = contents.window && contents.window.ResizeObserver;
+      if (Watch && doc.body) {
+        const watch = new Watch(again);
+        watch.observe(doc.body);
+        doc.body.querySelectorAll('img, svg, video, object, iframe').forEach((el) => watch.observe(el));
+      }
+      again();
+    }
+
     rendition.on('rendered', (section, view) => {
       const contents = view && view.contents;
       if (!contents) return;
+      follow(view, contents);
       notes.list().forEach((a) => {
         if (placed.has(a.id) || spineOf(a) !== section.index) return;
         const cfi = a.cfi || cfiFor(a, contents);
@@ -196,9 +228,9 @@
       bar.hidden = true;
     }
 
-    function highlight(color, note) {
+    function highlight(color, note, kind = 'highlight') {
       if (!selection) return null;
-      const a = notes.save({ ...describe(selection.cfiRange, selection.contents), color, note: note || '' });
+      const a = notes.save({ ...describe(selection.cfiRange, selection.contents), color, note: note || '', kind });
       clearSelection();
       return a;
     }
@@ -212,7 +244,8 @@
       if (!selection) return;
       const draft = describe(selection.cfiRange, selection.contents);
       const sel = selection;
-      edit({ ...draft, color: storeGet('opdshelf:hl-color') || 'yellow', note: '' }, true, () => { selection = sel; });
+      // A note on the words, not highlighted unless chosen in the dialog
+      edit({ ...draft, color: storeGet('opdshelf:hl-color') || 'yellow', note: '', kind: 'note' }, true, () => { selection = sel; });
     };
     document.getElementById('selCopy').onclick = async () => {
       if (!selection) return;
@@ -221,12 +254,67 @@
       clearSelection();
     };
 
-    rendition.on('selected', (cfiRange, contents) => {
+    function showBar(cfiRange, contents) {
       selection = { cfiRange, contents };
       colors.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === (storeGet('opdshelf:hl-color') || 'yellow')));
       bar.hidden = false;
-    });
-    rendition.on('click', () => {
+    }
+    rendition.on('selected', (cfiRange, contents) => { if (!extending) showBar(cfiRange, contents); });
+
+    // ------------------------------------------------------------ across pages
+    // As in KOReader: select where the highlight starts, choose "Continue on another
+    // page", turn pages and tap the word where it ends. The whole passage is then
+    // selected, with the usual bar to highlight it, add a note or copy it.
+
+    const extendBar = document.getElementById('extendBar');
+    let extending = null; // { cfi, index }: the selection it starts from
+
+    function stopExtending() {
+      extending = null;
+      extendBar.hidden = true;
+    }
+
+    document.getElementById('selExtend').onclick = () => {
+      if (!selection) return;
+      const started = { cfi: selection.cfiRange, index: selection.contents.sectionIndex };
+      clearSelection();
+      extending = started;
+      extendBar.hidden = false;
+    };
+    document.getElementById('extendCancel').onclick = stopExtending;
+    const escape = (e) => { if (e.key === 'Escape' && extending) stopExtending(); };
+    document.addEventListener('keydown', escape);
+    rendition.on('keydown', escape);
+
+    function extendTo(e, contents) {
+      if (contents.sectionIndex !== extending.index) {
+        ReaderSync.toast(t('A highlight cannot go on into another chapter'));
+        return;
+      }
+      let from = null;
+      try { from = contents.range(extending.cfi); } catch { }
+      const point = XPointer.caretAt(contents.document, e.clientX, e.clientY);
+      const ends = from && XPointer.span(contents.document, {
+        start: { node: from.startContainer, offset: from.startOffset },
+        end: { node: from.endContainer, offset: from.endOffset },
+      }, point);
+      if (!ends) return;
+      stopExtending();
+      const range = contents.document.createRange();
+      range.setStart(ends.start.node, ends.start.offset);
+      range.setEnd(ends.end.node, ends.end.offset);
+      // Selected like any other text, so what is on this page shows as selected
+      const s = contents.window.getSelection();
+      s.removeAllRanges();
+      s.addRange(range);
+      showBar(contents.cfiFromRange(range), contents);
+    }
+
+    rendition.on('click', (e, contents) => {
+      if (extending && e && contents) {
+        extendTo(e, contents);
+        return;
+      }
       if (!selection) return;
       setTimeout(() => {
         const s = selection && selection.contents.window.getSelection();
@@ -234,32 +322,62 @@
       }, 300);
     });
     rendition.on('relocated', () => { if (!dialog.open) clearSelection(); });
+    // Escape lets go of the selected words
+    const onEscape = (e) => {
+      if (e.key !== 'Escape' || !selection || dialog.open) return;
+      if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
+      clearSelection();
+      e.stopImmediatePropagation();
+    };
+    document.addEventListener('keydown', onEscape, true);
+    rendition.on('keydown', onEscape);
 
     // ------------------------------------------------------------ note dialog
 
     const quote = document.getElementById('noteQuote');
-    const text = document.getElementById('noteText');
     const del = document.getElementById('noteDelete');
+    const marked = document.getElementById('noteHighlighted');
+    const colorRow = document.getElementById('noteColors');
     let editing = null;
     let editColor = 'yellow';
     let onSaveDraft = null;
     let dialogColors = null;
+    const text = Markdown.editor(document.getElementById('noteText'), {
+      placeholder: t('Write a note… Type / for headings, lists and more'),
+      label: t('Note'),
+      onSubmit: () => document.getElementById('noteForm').requestSubmit(),
+    });
+    function showKind() {
+      const highlighted = marked.checked;
+      colorRow.hidden = !highlighted;
+      quote.classList.toggle('is-note', !highlighted);
+      quote.dataset.color = editColor;
+      document.getElementById('noteTitle').textContent = editing && editing.isNew
+        ? (highlighted ? t('New highlight') : t('New note'))
+        : (highlighted ? (editing && editing.note ? t('Edit note') : t('Highlight')) : t('Edit note'));
+    }
+    marked.addEventListener('change', showKind);
     function edit(a, isNew, beforeSave) {
       if (!a) return;
       editing = { ...a, isNew: Boolean(isNew) };
       onSaveDraft = beforeSave || null;
       editColor = a.color || 'yellow';
       quote.textContent = squeeze(a.text);
-      text.value = a.note || '';
+      quote.classList.remove('open');
+      text.set(a.note || '');
+      marked.checked = !isNote(a);
       del.hidden = Boolean(isNew);
+      del.title = isNote(a) ? t('Delete note') : t('Delete highlight');
+      del.setAttribute('aria-label', del.title);
       const picks = Notes.PICK.includes(editColor) ? Notes.PICK : Notes.PICK.concat(editColor);
       const fresh = Notes.swatches(editColor, (c) => {
         editColor = c;
         fresh.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === c));
+        showKind();
       }, picks);
-      if (dialogColors) dialogColors.replaceWith(fresh); else document.getElementById('noteColors').append(fresh);
+      if (dialogColors) dialogColors.replaceWith(fresh); else colorRow.append(fresh);
       dialogColors = fresh;
-      document.getElementById('noteTitle').textContent = isNew ? t('New note') : (a.note ? t('Edit note') : t('Highlight'));
+      showKind();
       dialog.showModal();
       setTimeout(() => text.focus(), 0);
     }
@@ -267,25 +385,44 @@
       e.preventDefault();
       if (!editing) return;
       const { isNew, ...a } = editing;
+      const kind = marked.checked ? 'highlight' : 'note';
+      const note = text.value().trim();
+      if (kind === 'note' && !note) {
+        // A note needs words: an empty one is a plain highlight, or nothing
+        ReaderSync.toast(t('Write the note, or tick "Highlight the words"'));
+        text.focus();
+        return;
+      }
       if (isNew) {
         if (onSaveDraft) onSaveDraft();
-        highlight(editColor, text.value.trim());
+        highlight(editColor, note, kind);
       } else {
-        notes.save({ ...a, color: editColor, note: text.value.trim() });
+        notes.save({ ...a, color: editColor, note, kind, style: kind === 'note' ? 'underscore' : (isNote(a) ? 'lighten' : a.style) });
       }
       editing = null;
       dialog.close();
     });
-    text.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) document.getElementById('noteForm').requestSubmit();
-    });
     document.getElementById('noteCancel').onclick = () => { editing = null; dialog.close(); };
+    document.getElementById('noteClose').onclick = () => { editing = null; dialog.close(); };
+    // Long passages show three lines; a click shows them all
+    quote.addEventListener('click', () => quote.classList.toggle('open'));
+    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) document.querySelector('.note-tip').textContent = t('⌘+Enter to save');
+    // A click on the dimmed page closes the dialog, unless a note was written
+    // in it (a click that started inside, selecting its text, does not count)
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = e.target === dialog; });
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog || !pressedOutside || !editing) return;
+      if (text.value().trim() !== (editing.note || '').trim()) return;
+      editing = null;
+      dialog.close();
+    });
     del.onclick = () => {
       if (!editing) return;
       const gone = notes.remove(editing.id);
       editing = null;
       dialog.close();
-      if (gone) ReaderSync.toast(t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
+      if (gone) ReaderSync.toast(isNote(gone) ? t('Note deleted') : t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
     };
 
     // ------------------------------------------------------------ side panel

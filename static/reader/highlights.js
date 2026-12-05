@@ -363,6 +363,7 @@
       onSaveDraft = beforeSave || null;
       editColor = a.color || 'yellow';
       quote.textContent = squeeze(a.text);
+      quote.classList.remove('open');
       text.set(a.note || '');
       marked.checked = !isNote(a);
       del.hidden = Boolean(isNew);
@@ -402,6 +403,10 @@
       dialog.close();
     });
     document.getElementById('noteCancel').onclick = () => { editing = null; dialog.close(); };
+    document.getElementById('noteClose').onclick = () => { editing = null; dialog.close(); };
+    // Long passages show three lines; a click shows them all
+    quote.addEventListener('click', () => quote.classList.toggle('open'));
+    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) document.querySelector('.note-tip').textContent = t('⌘+Enter to save');
     // A click on the dimmed page closes the dialog, unless a note was written
     // in it (a click that started inside, selecting its text, does not count)
     let pressedOutside = false;

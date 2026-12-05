@@ -333,9 +333,11 @@ fun AnnotationEditor(
                 NoteWords(annotation.text, maxLines = 6)
             }
             Spacer(Modifier.height(Space.l))
+            // Room to write: about half the screen, never less than a few lines
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
             MarkdownEditor(
                 note, { note = it; missing = false }, stringResource(R.string.note_hint),
-                focus = isNew, modifier = Modifier.fillMaxWidth(),
+                focus = isNew, modifier = Modifier.fillMaxWidth(), height = (screen * 0.45f).coerceIn(220f, 520f).dp,
             )
             if (missing) {
                 Text(stringResource(R.string.note_needs_words), color = shelf.fg, fontSize = TextSize.bodySmall, modifier = Modifier.padding(top = Space.xs))

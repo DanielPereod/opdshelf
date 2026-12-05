@@ -56,18 +56,24 @@
 
 <dialog class="note-dialog" id="noteDialog" aria-labelledby="noteTitle">
   <form id="noteForm">
-    <h2 id="noteTitle">{{t "Note"}}</h2>
-    <blockquote id="noteQuote"></blockquote>
-    <div id="noteText"></div>
-    <div class="note-row">
-      <label class="note-kind"><input type="checkbox" id="noteHighlighted"> {{t "Highlight the words"}}</label>
-      <div id="noteColors"></div>
-      <button type="button" id="noteDelete" class="icon-btn" title="{{t "Delete"}}" aria-label="{{t "Delete"}}"><i class="far fa-trash-can"></i></button>
-    </div>
-    <div class="note-actions">
-      <button type="button" id="noteCancel" class="btn">{{t "Cancel"}}</button>
-      <button type="submit" class="btn btn-primary">{{t "Save"}}</button>
-    </div>
+    <header class="note-head">
+      <h2 id="noteTitle">{{t "Note"}}</h2>
+      <button type="button" id="noteClose" class="icon-btn" title="{{t "Close"}}" aria-label="{{t "Close"}}"><i class="fas fa-xmark"></i></button>
+    </header>
+    <blockquote id="noteQuote" title="{{t "Show all the text"}}"></blockquote>
+    <div id="noteText" class="note-text"></div>
+    <footer class="note-foot">
+      <div class="note-row">
+        <label class="note-kind"><input type="checkbox" id="noteHighlighted"> {{t "Highlight the words"}}</label>
+        <div id="noteColors"></div>
+        <button type="button" id="noteDelete" class="icon-btn" title="{{t "Delete"}}" aria-label="{{t "Delete"}}"><i class="far fa-trash-can"></i></button>
+      </div>
+      <div class="note-actions">
+        <small class="note-tip muted">{{t "Ctrl+Enter to save"}}</small>
+        <button type="button" id="noteCancel" class="btn">{{t "Cancel"}}</button>
+        <button type="submit" class="btn btn-primary">{{t "Save"}}</button>
+      </div>
+    </footer>
   </form>
 </dialog>
 

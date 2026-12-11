@@ -86,13 +86,17 @@ KOReader's own **Progress sync** also works without the plugin: set its custom s
 | `GET` | `/api/highlights/review?date=YYYY-MM-DD` | The daily review: 5 highlights at random, from different books when possible, the same all day on every device |
 | `GET` | `/api/highlights/export` | Every book's highlights in one file: Markdown, or JSON with `?format=json` |
 | `*` | `/kosync/...` | KOReader sync protocol (`users/auth`, `syncs/progress`) |
+| `GET` | `/api/books` | The library catalog in JSON, newest first: `books` array with each item's stable `document` id (the same id used by `/api/progress`, `/api/annotations` and `/api/highlights`), `path`, `folder`, `title`, `authors`, `series`, `series_index`, `language`, `publisher`, `date`, `isbn`, `identifier`, `description`, `tags`, `format`, `mime`, `size`, `modified` (Unix seconds), `is_article`, `has_cover`, `cover_url` and `thumb_url`. Optional filters: `?kind=books\|articles\|all` (default `all`), `?folder=<path>` (direct contents of a relative folder, `""` for the root) and `?q=<search>` |
+| `GET` | `/api/books/<document>` | One book or article from the catalog by its `document` id, with the same fields as `/api/books` (useful to refresh a single entry after a `library` event on `/api/progress/events`) |
+| `GET` | `/api/stats` | Reading statistics summary (`today`, `streak`, `days`, `chart`, `period`, `top_books`, `finished`). Optional `?range=7d\|30d\|12m\|all` (default `30d`) |
+| `GET` | `/api/stats/today` | Today's reading `seconds`, `sessions` and `streak`. Optional `?date=YYYY-MM-DD` for the client's local day |
 | `GET` | `/api/keys` | The API keys: `id`, `name`, `created` and `last_used` (Unix seconds, `null` if never used). Needs a session or the admin user |
 | `POST` | `/api/keys` | Make a key: `{"name": "…"}`. Answers the `key` and, only this once, its `secret`. Needs the panel's `X-CSRF-Token` header |
 | `DELETE` | `/api/keys/<id>` | Revoke a key. Needs the panel's `X-CSRF-Token` header |
 
 ## API keys
 
-Another app (a notes app, a script, a connector) can read the highlights, the positions and the covers without the admin password, with a read-only key. Make one in **Settings › Apps and connections › API keys**: the key (`opds_…`) is shown only once, with a button to copy it, and the list shows when each key was made and last used. Only the SHA-256 of each key is kept, in `DATA_DIR/api-keys.json`.
+Another app (a notes app, a script, a dashboard or a connector) can read the library catalog, reading statistics, highlights, positions and covers without the admin password, with a read-only key. Make one in **Settings › Apps and connections › API keys**: the key (`opds_…`) is shown only once, with a button to copy it, and the list shows when each key was made and last used. Only the SHA-256 of each key is kept, in `DATA_DIR/api-keys.json`.
 
 Send it in a header:
 
@@ -102,6 +106,8 @@ Authorization: Bearer opds_…
 
 A key can only make `GET` and `HEAD` requests to:
 
+- `/api/books` and `/api/books/<document>`
+- `/api/stats` and `/api/stats/today`
 - `/api/annotations`, `/api/annotations/<document>` and `/api/annotations/<document>/export`
 - `/api/highlights`, `/api/highlights/review` and `/api/highlights/export`
 - `/api/progress`, `/api/progress/<document>` and `/api/progress/events` (its live connection shows up on the devices page with the key's name)

@@ -22,8 +22,12 @@ RUN mkdir src \
 COPY src ./src
 COPY views ./views
 COPY --from=assets /app/static ./static
-# touch: the copied sources can be older than the placeholder build above
+# Copied sources can be older than the placeholder build above.
+ARG OPDSHELF_BUILD
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked
+
+FROM scratch AS binary
+COPY --from=builder /app/target/release/opdshelf /opdshelf
 
 FROM alpine:3.22
 # latest for images built from main, beta for the beta branch: picks which

@@ -7,6 +7,8 @@ use base64::Engine;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::Write;
+use std::path::Path;
 use tower::ServiceExt;
 
 use opdshelf::{router, Config};
@@ -273,5 +275,224 @@ async fn without_sign_in_everything_stays_open() {
             )
             .await;
         assert_eq!(status, StatusCode::OK);
+    }
+}
+
+fn write_epub(path: &Path, title: &str, author: &str, extra: &str, with_cover: bool) {
+    let (cover_meta, cover_item) = if with_cover {
+        (
+            r#"<meta name="cover" content="c"/>"#,
+            r#"<item id="c" href="cover.jpg" media-type="image/jpeg"/>"#,
+        )
+    } else {
+        ("", "")
+    };
+    let opf = format!(
+        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>{extra}{cover_meta}</metadata><manifest>{cover_item}</manifest></package>"#
+    );
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("mimetype", b"application/epub+zip"),
+        (
+            "META-INF/container.xml",
+            br#"<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>"#,
+        ),
+        ("OPS/content.opf", opf.as_bytes()),
+    ];
+    if with_cover {
+        files.push(("OPS/cover.jpg", b"JPEGDATA"));
+    }
+    for (name, data) in files {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+#[tokio::test]
+async fn a_key_reads_books_and_stats_and_joins_with_progress() {
+    let app = app_with(true);
+    let books_dir = app.dir.path().join("books");
+    std::fs::create_dir_all(books_dir.join("SciFi")).unwrap();
+    std::fs::create_dir_all(books_dir.join("Articles")).unwrap();
+    write_epub(
+        &books_dir.join("SciFi/Dune.epub"),
+        "Dune",
+        "Frank Herbert",
+        concat!(
+            "<dc:language>en</dc:language>",
+            "<dc:publisher>Chilton</dc:publisher>",
+            "<dc:identifier>978-0-441-17271-9</dc:identifier>",
+            "<dc:description>Desert planet</dc:description>",
+            "<dc:subject>Sci-Fi</dc:subject><dc:subject>Classic</dc:subject>",
+            r#"<meta name="calibre:series" content="Dune Chronicles"/>"#,
+            r#"<meta name="calibre:series_index" content="1"/>"#,
+        ),
+        true,
+    );
+    write_epub(
+        &books_dir.join("Articles/Post.epub"),
+        "Reading Notes",
+        "Ada",
+        "<dc:identifier>https://example.com/post</dc:identifier>",
+        false,
+    );
+
+    // Record a progress entry for One.epub so we can cross-check document ids and stats
+    let (status, _, _) = app
+        .call(
+            "PUT",
+            &format!("/api/progress/{DOC}"),
+            Some(&basic()),
+            Some(json!({ "progress": "10", "percentage": 0.25, "device": "Kobo", "device_id": "kobo" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (key, _) = app.create_key("Dashboard").await;
+    let bearer = format!("Bearer {key}");
+
+    // Full catalog (books + articles by default)
+    let (status, headers, body) = app.call("GET", "/api/books", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!headers.contains_key(header::SET_COOKIE));
+    let list = body["books"].as_array().unwrap();
+    assert_eq!(list.len(), 3, "{body}");
+
+    // Cross-reference document id with /api/progress
+    let (_, _, progress) = app.call("GET", "/api/progress", Some(&bearer), None).await;
+    let progress_doc = progress["books"][0]["document"].as_str().unwrap();
+    let one = list.iter().find(|b| b["path"] == "One.epub").unwrap();
+    assert_eq!(one["document"], progress_doc);
+    assert_eq!(one["document"], DOC);
+    assert_eq!(one["has_cover"], false);
+    assert_eq!(one["cover_url"], Value::Null);
+    assert_eq!(one["thumb_url"], Value::Null);
+    assert_eq!(one["is_article"], false);
+    assert!(one["modified"].is_i64());
+
+    // Rich metadata fields on Dune.epub
+    let dune = list.iter().find(|b| b["path"] == "SciFi/Dune.epub").unwrap();
+    let dune_doc = dune["document"].as_str().unwrap();
+    assert!(!dune_doc.is_empty());
+    assert_eq!(dune["folder"], "SciFi");
+    assert_eq!(dune["title"], "Dune");
+    assert_eq!(dune["authors"], json!(["Frank Herbert"]));
+    assert_eq!(dune["series"], "Dune Chronicles");
+    assert_eq!(dune["series_index"], "1");
+    assert_eq!(dune["language"], "en");
+    assert_eq!(dune["publisher"], "Chilton");
+    assert_eq!(dune["isbn"], "978-0-441-17271-9");
+    assert_eq!(dune["description"], "Desert planet");
+    assert_eq!(dune["tags"], json!(["Sci-Fi", "Classic"]));
+    assert_eq!(dune["format"], "EPUB");
+    assert_eq!(dune["mime"], "application/epub+zip");
+    assert!(dune["size"].as_u64().unwrap() > 0);
+    assert_eq!(dune["is_article"], false);
+    assert_eq!(dune["has_cover"], true);
+    assert_eq!(dune["cover_url"], "/cover/SciFi/Dune.epub");
+    assert_eq!(dune["thumb_url"], "/thumb/SciFi/Dune.epub");
+
+    // Article has is_article = true and non-ISBN identifier is not reported as isbn
+    let article = list.iter().find(|b| b["path"] == "Articles/Post.epub").unwrap();
+    assert_eq!(article["is_article"], true);
+    assert_eq!(article["isbn"], Value::Null);
+    assert_eq!(article["identifier"], "https://example.com/post");
+
+    // Query filters: kind, folder, q
+    let (status, _, only_books) = app.call("GET", "/api/books?kind=books", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(only_books["books"].as_array().unwrap().len(), 2);
+    assert!(only_books["books"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["is_article"] == false));
+
+    let (status, _, only_articles) = app.call("GET", "/api/books?kind=articles", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(only_articles["books"].as_array().unwrap().len(), 1);
+    assert_eq!(only_articles["books"][0]["path"], "Articles/Post.epub");
+
+    let (status, _, in_scifi) = app.call("GET", "/api/books?folder=SciFi", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(in_scifi["books"].as_array().unwrap().len(), 1);
+    assert_eq!(in_scifi["books"][0]["path"], "SciFi/Dune.epub");
+
+    let (status, _, in_root) = app.call("GET", "/api/books?folder=", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(in_root["books"].as_array().unwrap().len(), 1);
+    assert_eq!(in_root["books"][0]["path"], "One.epub");
+
+    let (status, _, searched) = app.call("GET", "/api/books?q=herbert", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(searched["books"].as_array().unwrap().len(), 1);
+    assert_eq!(searched["books"][0]["title"], "Dune");
+
+    // Single book lookup by document id
+    let (status, _, single) = app
+        .call("GET", &format!("/api/books/{dune_doc}"), Some(&bearer), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{single}");
+    assert_eq!(single["document"], dune_doc);
+    assert_eq!(single["title"], "Dune");
+
+    let (status, _, missing) = app
+        .call(
+            "GET",
+            "/api/books/00000000000000000000000000000000",
+            Some(&bearer),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(missing["code"], "not_found");
+
+    // Stats endpoints open to API keys
+    let (status, _, stats) = app.call("GET", "/api/stats", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    assert!(stats["today"].is_object());
+    assert!(stats["streak"].is_object());
+    assert!(stats["period"].is_object());
+
+    let (status, _, today) = app.call("GET", "/api/stats/today", Some(&bearer), None).await;
+    assert_eq!(status, StatusCode::OK, "{today}");
+    assert!(today["seconds"].is_i64());
+    assert!(today["sessions"].is_u64());
+    assert!(today["streak"].is_u64());
+
+    for uri in [
+        "/api/books",
+        &format!("/api/books/{dune_doc}"),
+        "/api/stats",
+        "/api/stats/today",
+    ] {
+        assert_eq!(
+            app.call("HEAD", uri, Some(&bearer), None).await.0,
+            StatusCode::OK,
+            "HEAD {uri}"
+        );
+    }
+
+    // Write endpoints under /api/books/* and admin stats remain forbidden for API keys
+    for (method, uri, payload) in [
+        (
+            "POST",
+            "/api/books/move",
+            Some(json!({ "paths": ["One.epub"], "folder": "SciFi" })),
+        ),
+        ("POST", "/api/books/delete", Some(json!({ "paths": ["One.epub"] }))),
+        (
+            "POST",
+            "/api/books/rename",
+            Some(json!({ "path": "One.epub", "name": "Two.epub" })),
+        ),
+        ("GET", "/admin/stats", None),
+        ("GET", "/api/books/move", None),
+    ] {
+        let (status, _, err) = app.call(method, uri, Some(&bearer), payload).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(err["code"], "scope", "{method} {uri}");
     }
 }

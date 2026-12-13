@@ -128,6 +128,8 @@ pub fn router(config: Config) -> Router {
         .route("/api/folders/rename", post(api_rename_folder))
         .route("/api/folders/move", post(api_move_folder))
         .route("/api/folders/delete", post(api_delete_folder))
+        .route("/api/books", get(api_books))
+        .route("/api/books/{document}", get(api_book))
         .route("/api/books/move", post(api_move_books))
         .route("/api/books/rename", post(api_rename_book))
         .route("/api/books/delete", post(api_delete_books))
@@ -195,7 +197,8 @@ pub fn router(config: Config) -> Router {
 }
 
 pub const INVALID_KEY: &str = "This API key is not valid: it may have been revoked";
-pub const KEY_SCOPE: &str = "API keys can only read highlights, reading positions, covers and book details";
+pub const KEY_SCOPE: &str =
+    "API keys can only read the library catalog, reading statistics, highlights, reading positions, covers and book details";
 
 pub const READ_ONLY: &str = "The books folder is read-only: books cannot be uploaded, moved, renamed or deleted";
 
@@ -1132,6 +1135,93 @@ async fn api_book_rows(State(state): State<AppState>, Json(request): Json<PathsR
         .map(book_row)
         .collect();
     Json(json!({ "books": rows, "folders": snapshot.folders })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct BooksQuery {
+    /// `books`, `articles` or `all` (the default).
+    kind: Option<String>,
+    /// Books directly inside this relative folder (`""` for the root).
+    folder: Option<String>,
+    /// Free-text search across title, authors, path, tags and series.
+    q: Option<String>,
+}
+
+fn api_book_json(book: &Book, document: Option<&str>) -> serde_json::Value {
+    let encoded = paths::url_encode(&book.path);
+    let cover_url = book.has_cover.then(|| format!("/cover/{encoded}"));
+    let thumb_url = book.has_cover.then(|| format!("/thumb/{encoded}"));
+    let isbn = book.meta.identifier.as_deref().filter(|id| is_isbn(id));
+    let date = book.meta.date.as_deref().filter(|d| crate::metadata::plausible_date(d));
+    json!({
+        "document": document,
+        "path": book.path,
+        "folder": book.folder,
+        "title": book.title,
+        "authors": book.authors,
+        "series": book.meta.series,
+        "series_index": book.meta.series_index,
+        "language": book.meta.language,
+        "publisher": book.meta.publisher,
+        "date": date,
+        "isbn": isbn,
+        "identifier": book.meta.identifier,
+        "description": book.meta.description,
+        "tags": book.meta.subjects,
+        "format": book.format,
+        "mime": book.mime,
+        "size": book.size,
+        "modified": book.modified.timestamp(),
+        "is_article": book.article,
+        "has_cover": book.has_cover,
+        "cover_url": cover_url,
+        "thumb_url": thumb_url,
+    })
+}
+
+/// Read-only catalog of books and articles in JSON, with each book's stable
+/// document id so external tools can join it with progress and highlights.
+async fn api_books(State(state): State<AppState>, Query(query): Query<BooksQuery>) -> Response {
+    let _ = state.documents.index(&state.library).await;
+    let ids = state.documents.ids_by_path();
+    let snapshot = state.library.snapshot().await;
+    let mut books: Vec<&Book> = match query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        Some(q) => snapshot.search(q),
+        None => snapshot.books.iter().collect(),
+    };
+    if let Some(folder) = query.folder.as_deref() {
+        let trimmed = folder.trim_matches('/');
+        let wanted = if trimmed.is_empty() {
+            Some(String::new())
+        } else {
+            paths::sanitize(trimmed)
+        };
+        books.retain(|b| wanted.as_deref() == Some(b.folder.as_str()));
+    }
+    match query.kind.as_deref() {
+        Some("books") => books.retain(|b| !b.article),
+        Some("articles") => books.retain(|b| b.article),
+        _ => {}
+    }
+    SortMode::DateDesc.sort(&mut books);
+    let list: Vec<_> = books
+        .into_iter()
+        .map(|b| api_book_json(b, ids.get(&b.path).map(String::as_str)))
+        .collect();
+    Json(json!({ "books": list })).into_response()
+}
+
+/// A single book by its document id, for refreshing one entry after a `library` event.
+async fn api_book(State(state): State<AppState>, Path(document): Path<String>) -> Response {
+    let index = state.documents.index(&state.library).await;
+    let Some(path) = index.get(&document) else {
+        return api_error(StatusCode::NOT_FOUND, "not_found", "There is no such book");
+    };
+    let snapshot = state.library.snapshot().await;
+    let Some(book) = snapshot.books.iter().find(|b| b.path == *path) else {
+        return api_error(StatusCode::NOT_FOUND, "not_found", "There is no such book");
+    };
+    Json(api_book_json(book, Some(&document))).into_response()
 }
 
 /// A JSON error for the apps and the panel: `code` says what went wrong in

@@ -941,7 +941,7 @@ pub const SPANISH: &[(&str, &str)] = &[
     // API keys
     ("API keys", "Llaves de API"),
     ("Read-only access for other apps", "Acceso de solo lectura para otras apps"),
-    ("A connector, such as a notes app, can read your highlights, reading positions and covers with a key instead of your password. A key can only read, and keeps working until you revoke it.", "Un conector, como una app de notas, puede leer tus subrayados, posiciones de lectura y portadas con una llave en lugar de tu contraseña. Una llave solo puede leer y sigue funcionando hasta que la revoques."),
+    ("A connector, such as a notes app, can read your library catalog, reading statistics, highlights, reading positions and covers with a key instead of your password. A key can only read, and keeps working until you revoke it.", "Un conector, como una app de notas, puede leer tu catálogo, estadísticas de lectura, subrayados, posiciones de lectura y portadas con una llave en lugar de tu contraseña. Una llave solo puede leer y sigue funcionando hasta que la revoques."),
     ("Sign-in is off, so the API is open to anyone who can reach this server, with or without a key.", "El inicio de sesión está desactivado, así que la API está abierta a cualquiera que llegue a este servidor, con llave o sin ella."),
     ("Name, for example Notes app", "Nombre, por ejemplo App de notas"),
     ("Name of the key", "Nombre de la llave"),
@@ -964,7 +964,7 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("There is no such key", "Esa llave no existe"),
     ("Invalid CSRF token", "Token CSRF no válido"),
     ("This API key is not valid: it may have been revoked", "Esta llave de API no es válida: puede que se haya revocado"),
-    ("API keys can only read highlights, reading positions, covers and book details", "Las llaves de API solo pueden leer subrayados, posiciones de lectura, portadas y datos de los libros"),
+    ("API keys can only read the library catalog, reading statistics, highlights, reading positions, covers and book details", "Las llaves de API solo pueden leer el catálogo, las estadísticas de lectura, los subrayados, las posiciones de lectura, las portadas y los datos de los libros"),
     // Articles saved from a web address
     ("Articles", "Artículos"),
     ("{n} articles, newest first", "{n} artículos, los más nuevos primero"),

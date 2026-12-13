@@ -41,7 +41,7 @@
 - EPUB, PDF, FB2, MOBI, AZW, CBZ, CBR, DJVU, RTF, TXT and more. Metadata and covers are read from the files, which are never modified.
 - Optional username and password (Basic auth for readers, a login form for the panel).
 - **Articles**: paste a web address in the panel, or share a page to the Android app, and its text and pictures are saved as an EPUB, without menus or ads. Articles have their own shelf in the panel, the catalog and the app, apart from the books, and read and sync like any book (KOReader and Kindle included).
-- Read-only API keys, so other apps can read your highlights, positions and covers without your password ([docs/sync.md](docs/sync.md#api-keys)).
+- Read-only API keys, so other apps can read your library catalog, reading statistics, highlights, positions and covers without your password ([docs/sync.md](docs/sync.md#api-keys)).
 
 ## Real-time sync
 

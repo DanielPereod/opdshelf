@@ -183,8 +183,9 @@ impl ApiKeys {
     }
 }
 
-/// Whether a key may make this request: only reading, and only the highlights,
-/// the positions (with their live feed), the covers and the books' details.
+/// Whether a key may make this request: only reading, and only the library
+/// catalog, reading statistics, highlights, positions (with their live feed),
+/// covers and book details.
 pub fn allowed(method: &Method, path: &str) -> bool {
     if method != Method::GET && method != Method::HEAD {
         return false;
@@ -195,8 +196,10 @@ pub fn allowed(method: &Method, path: &str) -> bool {
     let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let named = |s: &str| !s.is_empty();
     match parts.as_slice() {
-        ["api", "annotations"] | ["api", "highlights"] | ["api", "progress"] => true,
+        ["api", "annotations" | "books" | "highlights" | "progress" | "stats"] => true,
         ["api", "highlights", "review" | "export"] => true,
+        ["api", "stats", "today"] => true,
+        ["api", "books", document] => named(document) && !matches!(*document, "move" | "rename" | "delete" | "rows"),
         // `/api/progress/events` too
         ["api", "annotations" | "progress", document] => named(document),
         ["api", "annotations", document, "export"] => named(document),
@@ -303,12 +306,16 @@ mod tests {
             "/api/annotations".to_string(),
             format!("/api/annotations/{doc}"),
             format!("/api/annotations/{doc}/export"),
+            "/api/books".into(),
+            format!("/api/books/{doc}"),
             "/api/highlights".into(),
             "/api/highlights/review".into(),
             "/api/highlights/export".into(),
             "/api/progress".into(),
             format!("/api/progress/{doc}"),
             "/api/progress/events".into(),
+            "/api/stats".into(),
+            "/api/stats/today".into(),
             "/cover/a/b.epub".into(),
             "/thumb/a.epub".into(),
             "/info/a.epub".into(),
@@ -318,16 +325,25 @@ mod tests {
         }
         assert!(!allowed(&Method::PUT, &format!("/api/annotations/{doc}")));
         assert!(!allowed(&Method::POST, "/api/progress"));
+        assert!(!allowed(&Method::POST, "/api/books/move"));
+        assert!(!allowed(&Method::POST, "/api/books/delete"));
         assert!(!allowed(&Method::DELETE, "/api/devices/x"));
         for path in [
             "/admin",
             "/admin/settings",
+            "/admin/stats",
             "/download/a.epub",
             "/read/a.epub",
             "/api/devices",
             "/api/keys",
             "/api/bookmarks/x",
-            "/api/stats",
+            "/api/books/",
+            "/api/books/move",
+            "/api/books/rename",
+            "/api/books/delete",
+            "/api/books/rows",
+            "/api/books/x/y",
+            "/api/stats/other",
             "/api/annotations/",
             "/api/annotations/x/y",
             "/api/highlights/x",

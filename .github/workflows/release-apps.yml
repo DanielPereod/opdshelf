@@ -6,8 +6,10 @@ name: Release apps
 # buttons point to the releases of their server's channel, so the apps update
 # without updating the server.
 on:
+  # Stable builds are called by docker-publish.yml to archive all assets together.
+  workflow_call:
   push:
-    branches: [main, beta]
+    branches: [beta]
     paths:
       - "android/**"
       # Bundled into the APK by android/app/build.gradle.kts (copySharedAssets)
@@ -47,6 +49,13 @@ jobs:
       - name: Zip the plugin
         working-directory: koreader
         run: zip -r ../opdshelf.koplugin.zip opdshelf.koplugin
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release-opdshelf.koplugin.zip
+          path: opdshelf.koplugin.zip
+          if-no-files-found: error
 
       - name: Wait for the CI of this commit
         env:
@@ -110,6 +119,13 @@ jobs:
           [ -n "${ANDROID_KEYSTORE:-}" ] || package="$package.test"
           jq -n --argjson version "$APP_VERSION_CODE" --arg name "$APP_VERSION_NAME" --arg package "$package" \
             '{version: $version, name: $name, package: $package}' > opdshelf.apk.json
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release-opdshelf.apk
+          path: opdshelf.apk
+          if-no-files-found: error
 
       - name: Wait for the CI of this commit
         env:

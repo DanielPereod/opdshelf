@@ -4,7 +4,7 @@
 # Usage: publish-release.sh <tag> <title> <file>...
 set -euo pipefail
 tag="$1"
-title="$2"
+title="$2 $(.github/scripts/build-version.sh)"
 shift 2
 files=("$@")
 beta=()

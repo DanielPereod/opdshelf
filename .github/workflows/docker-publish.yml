@@ -5,24 +5,36 @@ on:
     branches: [main, beta]
   workflow_dispatch:
 
-# A newer push to the same branch replaces the build in progress
+# Only beta builds can be interrupted while publishing.
 concurrency:
   group: docker-publish-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref == 'refs/heads/beta' }}
 
 env:
   IMAGE: koalilla/opds-server
 
 jobs:
+  apps:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release-apps.yml
+    secrets: inherit
+
   # Tagged only from a commit whose CI passed. The images build meanwhile
   # and are pushed by digest only, so nothing is published before it passes
   ci:
+    outputs:
+      version: ${{ steps.version.outputs.name }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - id: version
+        run: echo "name=$(.github/scripts/build-version.sh)" >> "$GITHUB_OUTPUT"
       - name: Wait for the CI of this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,8 +67,10 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # main publishes :latest and beta publishes :beta, each pointing its
-      # panel at the releases of the same channel
+      - id: version
+        run: echo "name=$(.github/scripts/build-version.sh)" >> "$GITHUB_OUTPUT"
+
+      # The panel offers apps from the same channel as the image.
       - name: Pick the channel
         id: channel
         run: echo "name=${{ github.ref_name == 'beta' && 'beta' || 'latest' }}" >> "$GITHUB_OUTPUT"
@@ -68,10 +82,27 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
-          build-args: CHANNEL=${{ steps.channel.outputs.name }}
+          build-args: |
+            CHANNEL=${{ steps.channel.outputs.name }}
+            OPDSHELF_BUILD=${{ steps.version.outputs.name }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+
+      - name: Export the cached server binary
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker buildx build --target binary --build-arg OPDSHELF_BUILD=${{ steps.version.outputs.name }} \
+            --output type=local,dest=binary .
+          OPDSHELF_BUILD=${{ steps.version.outputs.name }} bash tests/server-binary.sh binary/opdshelf
+          tar -czf opdshelf-linux-${{ matrix.arch }}.tar.gz -C binary opdshelf
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release-${{ matrix.arch }}
+          path: opdshelf-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
 
       - name: Save the digest
         run: |
@@ -109,3 +140,21 @@ jobs:
           docker buildx imagetools create -t "$IMAGE:$tag" \
             $(for f in digests/*; do echo "$IMAGE@$(cat "$f")"; done)
           docker buildx imagetools inspect "$IMAGE:$tag"
+
+  release:
+    needs: [ci, merge, apps]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPDSHELF_BUILD: ${{ needs.ci.outputs.version }}
+        run: bash .github/scripts/release-server.sh

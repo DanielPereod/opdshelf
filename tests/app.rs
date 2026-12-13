@@ -733,6 +733,9 @@ async fn settings_tabs_have_their_own_addresses() {
     // About: the version and the folders
     let about = t.text("/admin/settings/about").await;
     assert!(about.contains(env!("CARGO_PKG_VERSION")));
+    if let Some(build) = option_env!("OPDSHELF_BUILD").filter(|build| !build.is_empty()) {
+        assert!(about.contains(&format!("{} ({build})", env!("CARGO_PKG_VERSION"))));
+    }
     let books = std::fs::canonicalize(t.books()).unwrap();
     assert!(about.contains(&books.display().to_string()));
     assert!(about.contains("Stable"));

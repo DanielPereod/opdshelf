@@ -70,6 +70,8 @@ Download it from the panel (or the [`android-latest`](https://github.com/DanielP
 
 ## Installation
 
+### Docker Compose
+
 The Docker image `koalilla/opds-server` runs on **linux/amd64** and **linux/arm64** (PC, NAS, Raspberry Pi).
 
 ```yaml
@@ -95,7 +97,48 @@ Open the panel at **http://localhost:3000/admin** and add **http://localhost:300
 
 The books folder must be writable (edits, covers and thumbnails are kept in `books/.opdshelf`). To mount it read-only, add `:ro` and point `DATA_DIR` to another volume. On network shares (SMB/NFS), add `WATCH=false`. On CasaOS, paste the Compose file above in **App Store → Custom Install**.
 
-From source (needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org)):
+### Linux with systemd
+
+Run OPDShelf without Docker as a user service that starts when you log in.
+
+Download `SHA256SUMS` and the archive for your CPU from the **same** [stable release](https://github.com/DanielPereod/opdshelf/releases/latest). Choose `amd64` for `x86_64` or `arm64` for `aarch64`. The archive contains a single executable with the web panel embedded. Install `poppler-utils` and `libarchive-tools` for PDF covers and comic support.
+
+Run these commands in the download directory, changing the archive name for ARM64.
+
+```bash
+archive=opdshelf-linux-amd64.tar.gz
+grep -F "  $archive" SHA256SUMS | sha256sum --check - &&
+  mkdir -p ~/.local/bin ~/Books ~/.config/systemd/user &&
+  tar -xzf "$archive" -C ~/.local/bin opdshelf
+```
+
+Save the following as `~/.config/systemd/user/opdshelf.service`. Adjust `BOOKS_DIR` to your library. The service runs as your account and stores settings and progress separately from the books.
+
+```ini
+[Unit]
+Description=OPDShelf library server
+
+[Service]
+ExecStart=%h/.local/bin/opdshelf
+Environment=HOST=127.0.0.1
+Environment=BOOKS_DIR=%h/Books
+Environment=DATA_DIR=%h/.local/share/opdshelf
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now opdshelf
+```
+
+Open [the panel](http://127.0.0.1:3000/admin). This configuration only accepts local connections. See the [systemd guide](docs/systemd.md) for network access, running after logout, logs and upgrades.
+
+### Build from source
+
+Install [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) before building.
 
 ```bash
 npm ci && npm run build
@@ -148,7 +191,9 @@ PDF metadata and covers need `pdfinfo` and `pdftoppm` (poppler), and CBR/CB7/CBT
 | Android app | [`android-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/android-latest) | [`android-beta`](https://github.com/DanielPereod/opdshelf/releases/tag/android-beta) |
 | KOReader plugin | [`koreader-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-latest) | [`koreader-beta`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-beta) |
 
-New features land in `beta` first. Every push publishes that channel's image and app releases, and the panel offers the apps of its own channel, so they update without updating the server.
+Stable builds from `main` get a separate [GitHub release](https://github.com/DanielPereod/opdshelf/releases) after CI passes. Each release includes both Linux archives, the APK, the KOReader plugin and SHA-256 checksums. **Settings → About** shows the server package version followed by the UTC commit date and short commit hash, for example `2.0.0 (2026.12.13-1234567)`. Look for tag `v2026.12.13-1234567` to find that stable build.
+
+New features land in `beta` first. Beta images show the same build information without creating a stable release. The app links above always follow their channel so clients can update independently. GitHub shows the original creation date for those rolling releases. Check the build identifier in their titles for the current files.
 
 ---
 

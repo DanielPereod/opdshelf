@@ -615,6 +615,11 @@ pub async fn library_data(state: &AppState, query: &AdminQuery) -> serde_json::V
 
 /// The About tab of the settings: this server's version and folders.
 fn about_data(state: &AppState) -> serde_json::Value {
+    let package = env!("CARGO_PKG_VERSION");
+    let version = match option_env!("OPDSHELF_BUILD") {
+        Some(build) if !build.is_empty() => format!("{package} ({build})"),
+        _ => package.to_owned(),
+    };
     let config = &state.config;
     let full = |path: &std::path::Path| {
         std::fs::canonicalize(path)
@@ -623,7 +628,7 @@ fn about_data(state: &AppState) -> serde_json::Value {
             .to_string()
     };
     json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": version,
         "channel": config.apps_channel,
         "stable": config.apps_channel == "latest",
         "booksDir": full(&config.books_dir),

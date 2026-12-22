@@ -63,6 +63,8 @@ data class BookProgress(
     /** Null when the file is no longer in the library. */
     val path: String? = null,
     val current: Position? = null,
+    /** Null when the file is no longer in the library. */
+    val title: String? = null,
 )
 
 @Serializable
@@ -74,7 +76,14 @@ data class MarkEntry(
 )
 
 /** How far a book of the library was read, as every device sees it. */
-data class RemoteReading(val percentage: Double, val finished: Boolean)
+data class RemoteReading(
+    val percentage: Double,
+    val finished: Boolean,
+    /** When it was last read or marked, in Unix seconds. */
+    val at: Long = 0,
+    /** The device it was read on, when known. */
+    val device: String = "",
+)
 
 fun LibraryProgress.clearedByDocument(): Map<String, Long> =
     cleared.filter { it.document.isNotEmpty() }.associate { it.document to it.at }
@@ -96,17 +105,17 @@ fun LibraryProgress.byPath(): Map<String, RemoteReading> {
         val current = book.current ?: continue
         val mark = marks[book.document]
         val reading = when {
-            mark?.finished == true -> RemoteReading(1.0, true)
+            mark?.finished == true -> RemoteReading(1.0, true, maxOf(mark.at, current.timestamp), current.device)
             mark != null && current.timestamp <= mark.at -> continue
-            current.percentage >= LocalBook.FINISHED_AT -> RemoteReading(current.percentage, true)
-            current.percentage > 0 -> RemoteReading(current.percentage, false)
+            current.percentage >= LocalBook.FINISHED_AT -> RemoteReading(current.percentage, true, current.timestamp, current.device)
+            current.percentage > 0 -> RemoteReading(current.percentage, false, current.timestamp, current.device)
             else -> continue
         }
         out[path] = reading
     }
     for (mark in this.marks) {
         val path = mark.path ?: continue
-        if (mark.state == ReadMark.READ && path !in out) out[path] = RemoteReading(1.0, true)
+        if (mark.state == ReadMark.READ && path !in out) out[path] = RemoteReading(1.0, true, mark.at)
     }
     return out
 }

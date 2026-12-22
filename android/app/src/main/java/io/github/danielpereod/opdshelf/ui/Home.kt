@@ -1,30 +1,11 @@
 package io.github.danielpereod.opdshelf.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.RemoveDone
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Deselect
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,24 +21,47 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Deselect
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.RemoveDone
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Title
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +70,11 @@ import coil.ImageLoader
 import io.github.danielpereod.opdshelf.R
 import io.github.danielpereod.opdshelf.app
 import io.github.danielpereod.opdshelf.data.LocalBook
+import io.github.danielpereod.opdshelf.data.inside
 import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.readium.r2.shared.publication.services.positions
 
 private enum class Sort(val label: Int) { Recent(R.string.sort_recent), Title(R.string.sort_title), Progress(R.string.sort_progress) }
 
@@ -85,6 +94,7 @@ fun HomeScreen(
     goExplore: () -> Unit,
     modifier: Modifier,
     openStats: () -> Unit = {},
+    openMenu: (() -> Unit)? = null,
 ) {
     val books by library.books.collectAsState()
     val stats by library.stats.collectAsState()
@@ -140,7 +150,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { library.setFinished(picked, !allFinished); picked = emptyList() }) {
+                    IconButton(onClick = { library.setFinishedHere(picked, !allFinished); picked = emptyList() }) {
                         Icon(
                             if (allFinished) Icons.Outlined.RemoveDone else Icons.Outlined.DoneAll,
                             stringResource(if (allFinished) R.string.mark_unfinished else R.string.mark_selected_finished), tint = shelf.fg,
@@ -152,9 +162,7 @@ fun HomeScreen(
                 },
             )
         } else Header(
-            stringResource(R.string.tab_home),
-            // The rail already shows the logo on wide screens
-            leading = if (wide) null else ({ Logo(24.dp) }),
+            stringResource(R.string.tab_home), onBack = openMenu, backIcon = Icons.Outlined.Menu, backLabel = stringResource(R.string.shelves),
             actions = {
                 if (books.isNotEmpty()) {
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -195,25 +203,13 @@ fun HomeScreen(
         val counts = remember(books) { Filter.entries.associateWith { f -> books.count(f.test) } }
         val used = remember(books) { formatSize(context.app.store.usedBytes()) }
         // Pulling down sends what is waiting and reads the server's positions and marks again
-        val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-            isRefreshing = status.syncing,
-            onRefresh = { library.syncNow() },
-            state = pull,
-            modifier = Modifier.fillMaxSize(),
-            indicator = {
-                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                    state = pull, isRefreshing = status.syncing, modifier = Modifier.align(Alignment.TopCenter),
-                    containerColor = shelf.pane, color = shelf.fg,
-                )
-            },
-        ) {
+        Refreshable(status.syncing, { library.syncNow() }) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(gridCellWidth),
             contentPadding = PaddingValues(horizontal = edgePadding, vertical = Space.l),
             horizontalArrangement = Arrangement.spacedBy(if (wide) Space.l else Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.xl),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("homeGrid"),
         ) {
             // Syncing is silent while it works: a line only when positions are waiting to be sent
             if (status.pending > 0) {
@@ -267,7 +263,6 @@ fun HomeScreen(
                 BookTile(
                     title = book.title, authors = book.authors,
                     cover = book.coverFile?.let { File(context.app.store.booksDir, it) },
-                    format = book.format ?: book.fileName.substringAfterLast('.', ""),
                     loader = loader, progress = book.percentage, finished = book.finished,
                     onClick = { if (selecting) toggle(book) else openBook(book) },
                     onLongClick = { toggle(book) },
@@ -357,8 +352,7 @@ private fun ContinueCard(book: LocalBook, loader: ImageLoader, onRead: () -> Uni
         Row(verticalAlignment = if (large && !pinned) Alignment.CenterVertically else Alignment.Top) {
             Cover(
                 book.coverFile?.let { File(context.app.store.booksDir, it) }, book.title,
-                book.format, loader, Modifier.size(width = layout.coverWidthDp.dp, height = coverHeight),
-                large = large,
+                book.authors.firstOrNull(), loader, Modifier.size(width = layout.coverWidthDp.dp, height = coverHeight),
             )
             Spacer(Modifier.width(if (large) Space.xl else Space.l))
             Column(Modifier.weight(1f).then(if (pinned) Modifier.heightIn(min = coverHeight) else Modifier)) {

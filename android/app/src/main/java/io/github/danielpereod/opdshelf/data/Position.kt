@@ -36,7 +36,13 @@ data class ProgressResponse(
     val mark: ReadMark? = null,
     /** The last point set by hand ("Set as last position"), which the reader marks in the text. */
     val point: Position? = null,
-)
+    /** The last positions of every device, newest first. */
+    val history: List<Position> = emptyList(),
+) {
+    /** The newest position of each device, newest first. */
+    fun byDevice(): List<Position> =
+        history.sortedByDescending { it.timestamp }.distinctBy { it.deviceId.ifEmpty { it.device } }
+}
 
 /** This device's last position for a book, and whether the server has it yet. */
 @Serializable

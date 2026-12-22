@@ -36,10 +36,20 @@ class Settings(context: Context) {
         get() = prefs.getInt("appearance", 0)
         set(value) = prefs.edit().putInt("appearance", value).apply()
 
-    /** Whether Explore shows books as a grid of covers (or as a list); kept across restarts and theme changes. */
+    /** Whether the library shows books as a grid of covers (or as a list); kept across restarts and theme changes. */
     var exploreGrid: Boolean
         get() = prefs.getBoolean("explore_grid", true)
         set(value) = prefs.edit().putBoolean("explore_grid", value).apply()
+
+    /** The order of the library's books, by the name of a [BookSort]. */
+    var librarySort: BookSort
+        get() = BookSort.entries.firstOrNull { it.name == prefs.getString("library_sort", null) } ?: BookSort.Newest
+        set(value) = prefs.edit().putString("library_sort", value.name).apply()
+
+    /** The range the statistics are seen in. */
+    var statsRange: StatsRange
+        get() = StatsRange.entries.firstOrNull { it.key == prefs.getString("stats_range", null) } ?: StatsRange.Month
+        set(value) = prefs.edit().putString("stats_range", value.key).apply()
 
     /** When "Later" was last pressed on an update, in milliseconds, 0 if never. */
     var updateSnoozedAt: Long

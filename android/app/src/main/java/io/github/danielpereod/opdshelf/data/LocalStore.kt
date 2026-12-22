@@ -40,6 +40,8 @@ data class LocalBook(
     /** Left by an older build (the one of PR #54) that kept when a book was marked; only read, to migrate. */
     @SerialName("finishedAt") val legacyFinishedAt: Long = 0,
     val meta: BookMeta = BookMeta(),
+    /** The server's version of the cover kept here, to fetch it again when it changes. */
+    val coverVersion: String? = null,
 ) {
     /**
      * Finished, as the server counts it: marked as finished, or read to [FINISHED_AT];
@@ -102,6 +104,8 @@ class LocalStore(private val dir: File) {
 
     private val statsFile = File(dir, "stats.json")
 
+    private val catalogFile = File(dir, "catalog.json")
+
     private val pointsFile = File(dir, "points.json")
     private val pointsSerializer = MapSerializer(String.serializer(), Position.serializer())
     /** The last point set by hand in each book (by document id), to mark it in the text offline too. */
@@ -157,6 +161,34 @@ class LocalStore(private val dir: File) {
             bookmarks = bookmarks - old + (new to list)
             write(bookmarksFile, bookmarksSerializer, bookmarks)
         }
+    }
+
+    /** Takes the title, authors and other details the library has now, which may have been edited since the download. */
+    @Synchronized
+    fun adoptDetails(library: List<CatalogBook>) {
+        val index = LocalIndex(_books.value)
+        val now = mutableMapOf<String, CatalogBook>()
+        library.forEach { book -> index.of(book)?.let { now[it.id] = book } }
+        val next = _books.value.map { local ->
+            val book = now[local.id] ?: return@map local
+            local.copy(
+                title = book.shownTitle, authors = book.authors, summary = book.description,
+                meta = BookMeta(book.publisher, book.date, book.language, book.series, book.seriesIndex, book.tags),
+            )
+        }
+        if (next != _books.value) {
+            _books.value = next
+            write(booksFile, ListSerializer(LocalBook.serializer()), next)
+        }
+    }
+
+    /** Replaces the cover of a downloaded book with [file], in [booksDir]. */
+    @Synchronized
+    fun setCover(id: String, file: String, version: String) {
+        val old = book(id)?.coverFile
+        _books.value = _books.value.map { if (it.id == id) it.copy(coverFile = file, coverVersion = version) else it }
+        write(booksFile, ListSerializer(LocalBook.serializer()), _books.value)
+        if (old != null && old != file) File(booksDir, old).delete()
     }
 
     @Synchronized
@@ -264,6 +296,12 @@ class LocalStore(private val dir: File) {
     fun cachedStats(): CachedStats? = read(statsFile, CachedStats.serializer())
 
     fun saveStats(stats: CachedStats) = write(statsFile, CachedStats.serializer(), stats)
+
+    /** The library as last read from the server; one that cannot be read is simply fetched again. */
+    fun cachedCatalog(): CachedCatalog? =
+        runCatching { json.decodeFromString(CachedCatalog.serializer(), catalogFile.readText()) }.getOrNull()
+
+    fun saveCatalog(catalog: CachedCatalog) = write(catalogFile, CachedCatalog.serializer(), catalog)
 
     @Synchronized
     fun bookmarks(id: String): List<Bookmark> = bookmarks[id].orEmpty()

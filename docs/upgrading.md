@@ -7,4 +7,4 @@ Version 2 is a rewrite in Rust of the original Bun server. The Docker image name
 - **Everyone has to log in again.** Session cookies are now signed, so cookies from 1.x are rejected.
 - **A `.opdshelf` folder appears inside the books folder** to hold edited metadata, custom covers and thumbnails. It is hidden from the library. Set `DATA_DIR` to store it elsewhere.
 - **Only book formats are listed.** Other files in the folder (audio, images, `.opf`, etc.) no longer show up. Adjust with `ALLOWED_EXTENSIONS` / `EXCLUDE_EXTENSIONS`.
-- Running from source now needs Rust instead of Bun (see [Running from source](../README.md#running-from-source)).
+- Running from source now needs Rust instead of Bun (see [Build from source](../README.md#build-from-source)).

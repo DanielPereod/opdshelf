@@ -161,9 +161,9 @@ fun NewFolderDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) = FolderN
     onDone = onCreate, onDismiss = onDismiss,
 )
 
-/** Asks for a folder's name: a new one, or a new name for one ([initial]). */
+/** Asks for the name of a folder or a file: a new one, or a new name for one ([initial]). */
 @Composable
-fun FolderNameDialog(title: String, confirm: String, onDone: (String) -> Unit, onDismiss: () -> Unit, initial: String = "") {
+fun FolderNameDialog(title: String, confirm: String, onDone: (String) -> Unit, onDismiss: () -> Unit, initial: String = "", label: String = stringResource(R.string.folder_name)) {
     var name by rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
         // The whole name selected, to type a new one straight away
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(0, initial.length)))
@@ -177,7 +177,7 @@ fun FolderNameDialog(title: String, confirm: String, onDone: (String) -> Unit, o
         title = { Text(title, color = shelf.fg) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Text(stringResource(R.string.folder_name), color = shelf.fg, fontSize = TextSize.label, fontWeight = FontWeight.SemiBold)
+                Text(label, color = shelf.fg, fontSize = TextSize.label, fontWeight = FontWeight.SemiBold)
                 androidx.compose.material3.OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true, isError = wrong,
                     shape = RoundedCornerShape(6.dp),

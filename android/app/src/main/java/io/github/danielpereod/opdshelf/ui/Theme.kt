@@ -52,7 +52,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.indication
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -66,7 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -76,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 
 /** The web interface's palette (static/styles/index.css). */
@@ -92,6 +92,8 @@ data class ShelfColors(
     val inverse: Color,
     /** Destructive actions: remove, disconnect. */
     val danger: Color,
+    /** Connected, active. */
+    val ok: Color = Color(0xFF067647),
 )
 
 private val Light = ShelfColors(
@@ -99,14 +101,14 @@ private val Light = ShelfColors(
     // lineStrong outlines fields and chips: 3:1 against white (WCAG 1.4.11)
     line = Color(0xFFEBEBEB), lineStrong = Color(0xFF8C8C8C), fg = Color(0xFF111111),
     muted = Color(0xFF666666), soft = Color(0xFFF1F1F1), inverse = Color(0xFFFFFFFF),
-    danger = Color(0xFFB3261E),
+    danger = Color(0xFFB42318),
 )
 
 private val Dark = ShelfColors(
-    bg = Color(0xFF0B0B0B), pane = Color(0xFF121212), hover = Color(0xFF181818),
-    line = Color(0xFF242424), lineStrong = Color(0xFF6E6E6E), fg = Color(0xFFECECEC),
+    bg = Color(0xFF0B0B0B), pane = Color(0xFF121212), hover = Color(0xFF1E1E1E),
+    line = Color(0xFF262626), lineStrong = Color(0xFF6E6E6E), fg = Color(0xFFECECEC),
     muted = Color(0xFF9A9A9A), soft = Color(0xFF1E1E1E), inverse = Color(0xFF0B0B0B),
-    danger = Color(0xFFF2B8B5),
+    danger = Color(0xFFF97066), ok = Color(0xFF47CD89),
 )
 
 /** The reader's paper themes, so its bars sit on the same page as the book. */
@@ -116,7 +118,7 @@ val ReaderSepia = ShelfColors(
     bg = Color(0xFFFAF4E8), pane = Color(0xFFFAF4E8), hover = Color(0xFFF0E7D5),
     line = Color(0xFFE6DAC3), lineStrong = Color(0xFF928670), fg = Color(0xFF121212),
     muted = Color(0xFF5E5545), soft = Color(0xFFEFE5D0), inverse = Color(0xFFFAF4E8),
-    danger = Color(0xFFB3261E),
+    danger = Color(0xFFB42318),
 )
 
 val ReaderDark = Dark.copy(bg = Color(0xFF000000), pane = Color(0xFF0E0E0E), soft = Color(0xFF1C1C1C), inverse = Color(0xFF000000))
@@ -313,8 +315,8 @@ fun Header(
                 append(title)
                 if (count != null) {
                     append("\u2002")
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color = muted, fontSize = TextSize.bodySmall, fontWeight = FontWeight.Normal))
-                    append(count.toString())
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = muted, fontSize = TextSize.bodySmall, fontWeight = FontWeight.Normal, fontFamily = Mono))
+                    append(java.text.NumberFormat.getIntegerInstance().format(count))
                     pop()
                 }
             }
@@ -435,11 +437,13 @@ fun LabeledField(
     autofill: androidx.compose.ui.autofill.ContentType? = null,
     capitalization: androidx.compose.ui.text.input.KeyboardCapitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
     autoCorrect: Boolean = true,
+    minLines: Int = 1,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text(label, color = shelf.fg, fontSize = TextSize.label, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
-            value = value, onValueChange = onChange, singleLine = true,
+            value = value, onValueChange = onChange, singleLine = minLines == 1, minLines = minLines,
             placeholder = placeholder?.let { { Text(it, color = shelf.muted) } },
             shape = RoundedCornerShape(6.dp),
             visualTransformation = visualTransformation,
@@ -564,8 +568,11 @@ data class MenuAction(
 /** How far from a cover's corner its marks sit (⋮, selection, downloaded), on every tile. */
 val CoverBadgeInset = 8.dp
 
-/** The size of the ⋮ disc on a cover: small, so it hides little. */
-val CoverBadgeSize = 24.dp
+/** The size of the ⋯ button on a cover: small, so it hides little. */
+val CoverBadgeSize = 28.dp
+
+/** Behind what is written on a cover. */
+val OnCover = Color(0xE6121212)
 
 /** The ⋮ button of a book and the menu it opens. */
 @Composable
@@ -581,30 +588,26 @@ fun MoreMenu(
     var open by (state ?: own)
     Box(modifier) {
         if (onImage) {
-            // A light disc with a dark icon and a soft shadow, as Material's filled tonal icon
-            // button, the same in light and dark: covers are pictures, not the theme's colours.
-            // Small and in the corner, [CoverBadgeInset] in as the tile's other marks, so it
-            // hides little of the cover; the finger still gets 48 dp around it.
+            // The web's dark square on a corner of the cover, the same in light and dark: covers
+            // are pictures, not the theme's colours. The finger still gets 48 dp around it.
             val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Box(
                 Modifier.size(48.dp)
                     .clickable(interactionSource = press, indication = null, role = androidx.compose.ui.semantics.Role.Button) { open = true },
                 contentAlignment = Alignment.TopEnd,
             ) {
-                val disc = androidx.compose.foundation.shape.CircleShape
+                val square = RoundedCornerShape(6.dp)
                 Box(
-                    Modifier.padding(top = CoverBadgeInset, end = CoverBadgeInset).size(CoverBadgeSize)
-                        .shadow(2.dp, disc).clip(disc).background(Light.pane)
-                        .border(0.5.dp, Color(0x1F000000), disc)
-                        .indication(press, androidx.compose.material3.ripple()),
+                    Modifier.padding(4.dp).size(CoverBadgeSize).clip(square).background(OnCover)
+                        .indication(press, androidx.compose.material3.ripple(color = Color.White)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(androidx.compose.material.icons.Icons.Default.MoreVert, description, tint = Light.fg, modifier = Modifier.size(16.dp))
+                    Icon(androidx.compose.material.icons.Icons.Default.MoreHoriz, description, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
         } else {
             IconButton(onClick = { open = true }) {
-                Icon(androidx.compose.material.icons.Icons.Default.MoreVert, description, tint = shelf.muted)
+                Icon(androidx.compose.material.icons.Icons.Default.MoreHoriz, description, tint = shelf.muted)
             }
         }
         androidx.compose.material3.DropdownMenu(
@@ -630,7 +633,7 @@ fun MoreMenu(
 
 /** A dialog asking to confirm something that cannot be undone, its action in the danger color. */
 @Composable
-fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, dismiss: String = stringResource(R.string.cancel)) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, color = shelf.fg) },
@@ -642,10 +645,64 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         },
         dismissButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = shelf.fg)
+                Text(dismiss, color = shelf.fg)
             }
         },
         containerColor = shelf.pane,
         shape = RoundedCornerShape(12.dp),
     )
+}
+
+/** A few choices side by side in one box, as the web's segmented buttons. */
+@Composable
+fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier.clip(shape).border(1.dp, shelf.lineStrong, shape).padding(2.dp)) {
+        options.forEachIndexed { i, label ->
+            Box(
+                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).background(if (i == selected) shelf.soft else Color.Transparent)
+                    .selectable(selected = i == selected, role = androidx.compose.ui.semantics.Role.Tab) { onChange(i) }
+                    .padding(horizontal = Space.m),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label, color = if (i == selected) shelf.fg else shelf.muted, fontSize = TextSize.label,
+                    lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** A pane with a hairline around it, the web's card. */
+@Composable
+fun Card(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(shelf.pane).border(1.dp, shelf.line, shape), content = content)
+}
+
+/** A soft band that says something about the screen, with what can be done about it. */
+@Composable
+fun Band(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(shelf.soft)
+            .padding(start = Space.l, end = if (action != null) Space.xs else Space.l, top = Space.xs, bottom = Space.xs).heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = shelf.fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(Space.m))
+        Text(text, color = shelf.fg, fontSize = TextSize.label, lineHeight = 18.sp, modifier = Modifier.weight(1f).padding(vertical = Space.s))
+        if (action != null) {
+            androidx.compose.material3.TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(action, color = shelf.fg, fontSize = TextSize.label, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }

@@ -1,12 +1,20 @@
 package io.github.danielpereod.opdshelf.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -32,10 +40,12 @@ class HttpError(val code: Int, message: String, val reason: String? = null) : IO
 
     companion object {
         const val REJECTED = "rejected"
+        /** The server does not know the request: it is older than the app. */
+        const val OLD_SERVER = "old_server"
     }
 }
 
-val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
+val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false; coerceInputValues = true }
 
 /** Talks to the OPDShelf server: catalog, downloads and reading positions. */
 class Api(private val settings: Settings) {
@@ -144,9 +154,9 @@ class Api(private val settings: Settings) {
         }
     }
 
-    /** Reading statistics of every device. */
-    suspend fun stats(): ReadingStats = withContext(Dispatchers.IO) {
-        client.newCall(Request.Builder().url(url("/api/stats")).header("Accept", "application/json").build()).execute().use {
+    /** Reading statistics of every device, with the time read in [range]. */
+    suspend fun stats(range: StatsRange = StatsRange.Month): ReadingStats = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(url("/api/stats?range=${range.key}")).header("Accept", "application/json").build()).execute().use {
             if (!it.isSuccessful) throw HttpError(it.code, "${it.code} ${it.message}")
             json.decodeFromString(ReadingStats.serializer(), it.body!!.string())
         }
@@ -348,6 +358,173 @@ class Api(private val settings: Settings) {
             json.decodeFromString(AppVersions.serializer(), it.body!!.string())
         }
     }
+
+    // -----------------------------------------------------------------------
+    // The library and its management, as the web panel does it
+
+    /** Every book of the library; servers without that list are read through their OPDS feeds. */
+    suspend fun catalog(): List<CatalogBook> = try {
+        get<BooksResponse>("/api/books").books
+    } catch (e: HttpError) {
+        if (e.reason != HttpError.OLD_SERVER) throw e
+        feedBooks("/opds/books", false) + runCatching { feedBooks("/opds/articles", true) }.getOrDefault(emptyList())
+    }
+
+    private suspend fun feedBooks(path: String, articles: Boolean): List<CatalogBook> {
+        val books = mutableListOf<CatalogBook>()
+        var next: String? = url(path)
+        val seen = mutableSetOf<String>()
+        while (next != null && seen.add(next)) {
+            val feed = feed(next)
+            feed.entries.mapNotNullTo(books) { it.toCatalogBook(articles) }
+            next = feed.nextUrl
+        }
+        return books
+    }
+
+    suspend fun server(): ServerInfo = get<ServerInfo>("/api/server").also { csrf = it.csrf }
+
+    /**
+     * Marks books of the library (by path) as finished or not, or removes their marks (null).
+     * For books on this device use [putMark], which also works offline.
+     */
+    suspend fun markBooks(paths: List<String>, state: String?) {
+        send("PUT", "/api/marks", buildJsonObject {
+            put("paths", JsonArray(paths.map { JsonPrimitive(it) }))
+            put("state", JsonPrimitive(state))
+        })
+    }
+
+    /** Renames a book's file in place; answers its new path. */
+    suspend fun renameBook(path: String, name: String): String =
+        json.decodeFromString(FolderAnswer.serializer(), send("POST", "/api/books/rename", buildJsonObject { put("path", path); put("name", name) })).path
+
+    /** Deletes the files of books from the server. */
+    suspend fun deleteBooks(paths: List<String>): DeletedBooks = json.decodeFromString(
+        DeletedBooks.serializer(),
+        // With none deleted the server answers an error that still says which failed
+        send("POST", "/api/books/delete", buildJsonObject { put("paths", JsonArray(paths.map { JsonPrimitive(it) })) }, accept = 400),
+    )
+
+    suspend fun bookEdit(path: String): BookEdit = get("/api/books/edit?path=" + encodeQuery(path))
+
+    suspend fun saveEdit(path: String, fields: BookFields, cover: CoverChange): BookEdit {
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+        // Every field goes: one left out would go back to what the file says
+        listOf(
+            "path" to path, "title" to fields.title, "authors" to fields.authors, "description" to fields.description,
+            "language" to fields.language, "publisher" to fields.publisher, "subjects" to fields.subjects, "date" to fields.date,
+            "identifier" to fields.identifier, "series" to fields.series, "series_index" to fields.seriesIndex,
+        ).forEach { (name, value) -> form.addFormDataPart(name, value) }
+        when (cover) {
+            CoverChange.Keep -> {}
+            CoverChange.FromFile -> form.addFormDataPart("remove_cover", "1")
+            is CoverChange.Found -> form.addFormDataPart("cover_url", cover.url)
+            is CoverChange.Upload -> form.addFormDataPart("cover", "cover", cover.bytes.toRequestBody(cover.type.toMediaType()))
+        }
+        return json.decodeFromString(BookEdit.serializer(), signed { it.url(url("/api/books/edit")).post(form.build()) })
+    }
+
+    /** Forgets what was edited: the book shows what its file says again. */
+    suspend fun resetEdit(path: String): BookEdit = json.decodeFromString(
+        BookEdit.serializer(), sendSigned("POST", "/api/books/reset", buildJsonObject { put("path", path) }),
+    )
+
+    /** Looks a book up by its ISBN; the server asks Open Library and Google Books. */
+    suspend fun lookup(isbn: String): FoundBook = get("/admin/lookup?isbn=" + encodeQuery(isbn))
+
+    suspend fun devices(): DevicesResponse = get("/api/devices")
+
+    suspend fun forgetDevice(id: String) {
+        sendSigned("DELETE", "/api/devices/" + encodeLibraryPath(id), null)
+    }
+
+    suspend fun apiKeys(): List<ApiKey> = get<ApiKeysResponse>("/api/keys").keys
+
+    suspend fun createApiKey(name: String): NewApiKey =
+        json.decodeFromString(NewApiKey.serializer(), sendSigned("POST", "/api/keys", buildJsonObject { put("name", name) }))
+
+    suspend fun revokeApiKey(id: String) {
+        sendSigned("DELETE", "/api/keys/" + encodeLibraryPath(id), null)
+    }
+
+    suspend fun maintenance(): Maintenance = get("/api/maintenance")
+
+    /** [action] is `dismiss` (with the `key` of a group), `undismiss` or `clean` (with `what`). */
+    suspend fun changeMaintenance(action: String, vararg fields: Pair<String, String>): Maintenance = json.decodeFromString(
+        Maintenance.serializer(),
+        sendSigned("POST", "/api/maintenance", buildJsonObject { put("action", action); fields.forEach { (k, v) -> put(k, v) } }),
+    )
+
+    /** Downloads every highlight of the library to [target], as `markdown` or `json`. */
+    suspend fun exportHighlights(format: String, target: File) = download(url("/api/highlights/export?format=$format"), target) {}
+
+    /**
+     * What changes on the server, as it happens: the name of each event (`hello` when connected,
+     * `progress`, `marks`, `annotations`, `library`…). Ends, or fails, when the connection does.
+     */
+    fun events(): Flow<String> = callbackFlow {
+        val address = url("/api/progress/events?device_id=" + encodeQuery(settings.deviceId) + "&device=" + encodeQuery(settings.deviceName))
+        // The server says something every 20 seconds: a longer silence is a connection that died
+        val patient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+        val call = patient.newCall(Request.Builder().url(address).header("Accept", "text/event-stream").build())
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { close(e) }
+            override fun onResponse(call: Call, response: okhttp3.Response) {
+                try {
+                    response.use {
+                        if (!it.isSuccessful) throw HttpError(it.code, "${it.code} ${it.message}")
+                        val source = it.body!!.source()
+                        while (true) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.startsWith("event:")) trySend(line.removePrefix("event:").trim())
+                        }
+                    }
+                    close()
+                } catch (e: IOException) {
+                    close(e)
+                }
+            }
+        })
+        awaitClose { call.cancel() }
+    }
+
+    /** The token changes ask for, from [server]; asked again when the server refuses the one kept. */
+    @Volatile private var csrf: String? = null
+
+    /** Sends a change with the server's token. */
+    private suspend fun signed(build: (Request.Builder) -> Request.Builder): String {
+        val token = csrf ?: server().csrf
+        return try {
+            text(build(Request.Builder()).header("X-CSRF-Token", token).build())
+        } catch (e: HttpError) {
+            // Another server, or one with a new secret
+            if (e.reason != "csrf") throw e
+            text(build(Request.Builder()).header("X-CSRF-Token", server().csrf).build())
+        }
+    }
+
+    private suspend fun sendSigned(method: String, path: String, body: JsonObject?): String =
+        signed { it.url(url(path)).method(method, body?.toString()?.toRequestBody("application/json".toMediaType())) }
+
+    private suspend fun send(method: String, path: String, body: JsonObject, accept: Int? = null): String =
+        text(Request.Builder().url(url(path)).method(method, body.toString().toRequestBody("application/json".toMediaType())).build(), accept)
+
+    private suspend inline fun <reified T> get(path: String): T =
+        json.decodeFromString<T>(text(Request.Builder().url(url(path)).header("Accept", "application/json").build()))
+
+    /** The body of the answer; an [HttpError] with the server's reason when it is not a success (or [accept]). */
+    private suspend fun text(request: Request, accept: Int? = null): String = withContext(Dispatchers.IO) {
+        client.newCall(request).execute().use {
+            val text = it.body?.string().orEmpty()
+            if (it.isSuccessful || it.code == accept) return@use text
+            val error = runCatching { json.decodeFromString(ErrorResponse.serializer(), text) }.getOrNull()
+            val reason = error?.code ?: HttpError.OLD_SERVER.takeIf { _ -> error?.error == null && (it.code == 404 || it.code == 405) }
+            throw HttpError(it.code, error?.error ?: "${it.code} ${it.message}", reason)
+        }
+    }
+
+    private fun encodeQuery(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
     /** Checks the address and login. */
     suspend fun check() {

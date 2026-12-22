@@ -13,7 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,6 +32,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Sync
@@ -67,31 +75,42 @@ fun rememberImageLoader(): ImageLoader {
 }
 
 /**
- * A cover, or a soft tile with the title on it when there is none. Covers share one small radius.
- * [placeholder] is what the tile says instead of the title, for a tile whose caption already has it.
+ * A cover; without one, the web's: a muted colour picked from the title, with the title and
+ * the author on it, or only the initial where they would not fit.
  */
 @Composable
-fun Cover(model: Any?, title: String, label: String?, loader: ImageLoader, modifier: Modifier, large: Boolean = false, placeholder: String? = null) {
-    val shape = RoundedCornerShape(4.dp)
-    BoxWithConstraints(
-        modifier.clip(shape).background(shelf.soft).border(1.dp, shelf.line, shape),
-        contentAlignment = Alignment.Center,
-    ) {
+fun Cover(model: Any?, title: String, author: String?, loader: ImageLoader, modifier: Modifier) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(4.dp)).background(placeholderColor(title)), contentAlignment = Alignment.Center) {
         var loaded by remember(model) { mutableStateOf(false) }
-        val text = placeholderText(maxWidth.value, large)
-        if (!loaded) Column(Modifier.padding(if (large) Space.m else Space.xs), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (text.titleSp != null) {
-                Text(
-                    placeholder ?: title, color = shelf.fg, fontSize = text.titleSp.sp, lineHeight = text.titleLineSp.sp, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center, maxLines = text.titleLines, overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(if (large) Space.s else Space.xs))
+        if (!loaded) {
+            val width = maxWidth.value
+            val under = maxHeight * 0.05f
+            // The fold of the binding along the left edge
+            Box(Modifier.fillMaxSize().drawBehind {
+                drawRect(Color.Black.copy(alpha = 0.22f), size = size.copy(width = size.width * 0.04f))
+                drawRect(Color.White.copy(alpha = 0.08f), Offset(size.width * 0.04f, 0f), size.copy(width = size.width * 0.01f))
+            })
+            Column(Modifier.padding(horizontal = maxWidth * 0.1f).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                val serif = androidx.compose.ui.text.font.FontFamily.Serif
+                if (width < 72) {
+                    Text(title.trim().take(1).uppercase().ifEmpty { "?" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = serif)
+                } else {
+                    // Sized by the cover, as on the web, whatever the system's font size: the caption has the title too
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val size = with(density) { (width * 0.13f).coerceIn(11f, 20f).dp.toSp() }
+                    val small = with(density) { (width * 0.08f).coerceIn(9f, 13f).dp.toSp() }
+                    Text(
+                        title, color = Color.White, fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold, fontFamily = serif,
+                        textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!author.isNullOrBlank()) {
+                        Text(
+                            author, color = Color.White.copy(alpha = 0.8f), fontSize = small, lineHeight = small * 1.3f, textAlign = TextAlign.Center,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = under),
+                        )
+                    }
+                }
             }
-            Text(
-                (label ?: stringResource(R.string.cover_book)).uppercase(), color = shelf.muted,
-                fontSize = text.tagSp.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1,
-            )
         }
         if (model != null) {
             AsyncImage(
@@ -103,26 +122,14 @@ fun Cover(model: Any?, title: String, label: String?, loader: ImageLoader, modif
     }
 }
 
-/** What a cover without a picture says: its title in [titleLines] lines (none when null) and the format as a small tag. */
-data class PlaceholderText(val titleSp: Int?, val titleLineSp: Int, val titleLines: Int, val tagSp: Int)
-
-/**
- * The placeholder's text for a tile [widthDp] wide: the title as large tiles
- * show it, three readable lines on a grid's tile, and only the format on a
- * list's small cover, whose row has the title beside it.
- */
-fun placeholderText(widthDp: Float, large: Boolean): PlaceholderText = when {
-    large -> PlaceholderText(titleSp = 15, titleLineSp = 20, titleLines = 4, tagSp = 11)
-    // Wide grid tiles: three lines at most, so a row of tiles stays even
-    widthDp >= 120f -> PlaceholderText(titleSp = 15, titleLineSp = 20, titleLines = 3, tagSp = 11)
-    widthDp >= 64f -> PlaceholderText(titleSp = 12, titleLineSp = 16, titleLines = 3, tagSp = 10)
-    else -> PlaceholderText(titleSp = null, titleLineSp = 0, titleLines = 0, tagSp = 10)
+/** The hue of a book without a cover, from its title: the one the web panel gives it. */
+fun placeholderHue(title: String): Int {
+    var hash = 0u
+    title.codePoints().forEach { hash = hash * 31u + it.toUInt() }
+    return (hash % 360u).toInt()
 }
 
-/** What a tile without a picture says when its caption has the title: the author, else the title's initials. */
-fun placeholderLine(title: String, authors: List<String>): String =
-    authors.firstOrNull { it.isNotBlank() }?.trim() ?: title.split(Regex("[\\s\\p{Punct}]+")).filter { it.isNotEmpty() }
-        .take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
+private fun placeholderColor(title: String) = Color.hsl(placeholderHue(title).toFloat(), 0.16f, 0.34f)
 
 /** Whether every one of [visible] is picked. */
 fun allPicked(picked: List<String>, visible: List<String>): Boolean =
@@ -195,17 +202,17 @@ fun tileBar(downloading: Float?, finished: Boolean, progress: Double?): Float? =
     else -> null
 }
 
-/** A book of a grid: cover with the reading bar under it, title and author. */
+/** A book of a grid: its cover, with how far it was read on it, title and author. */
 @Composable
 fun BookTile(
     title: String,
     authors: List<String>,
     cover: Any?,
-    format: String?,
     loader: ImageLoader,
     onClick: () -> Unit,
     progress: Double? = null,
     downloaded: Boolean = false,
+    onDownload: (() -> Unit)? = null,
     downloading: Float? = null,
     onLongClick: (() -> Unit)? = null,
     menu: List<MenuAction> = emptyList(),
@@ -225,56 +232,96 @@ fun BookTile(
         Box {
             val scale by androidx.compose.animation.core.animateFloatAsState(if (selected == true) 0.92f else 1f, label = "pick")
             Cover(
-                cover, title, format, loader,
+                cover, title, authors.firstOrNull(), loader,
                 Modifier.fillMaxWidth().aspectRatio(2f / 3f).graphicsLayer { scaleX = scale; scaleY = scale }
                     .then(if (selected == true) Modifier.border(3.dp, shelf.fg, RoundedCornerShape(6.dp)) else Modifier),
-                // The title is in the caption below: the tile says who wrote it
-                placeholder = placeholderLine(title, authors),
             )
-            if (selected != null) {
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(CoverBadgeInset).size(28.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) shelf.fg else shelf.bg.copy(alpha = 0.85f))
-                        .border(2.dp, shelf.fg, RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (selected) Icon(Icons.Outlined.Check, null, tint = shelf.inverse, modifier = Modifier.size(18.dp))
+            if (selected != null) PickMark(selected, Modifier.align(Alignment.TopStart).padding(CoverBadgeInset))
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(CoverBadgeInset), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (downloaded || downloading != null) {
+                        val description = stringResource(R.string.downloaded_mark)
+                        Box(
+                            Modifier.size(20.dp).clip(CircleShape).background(OnCover).semantics { contentDescription = description },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (downloading != null) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
+                            else Icon(Icons.Outlined.DownloadDone, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    val said = if (finished) stringResource(R.string.finished_short) else progress?.takeIf { it > 0 }?.let { percent(it) }
+                    if (said != null) {
+                        Text(
+                            said, color = Color.White, fontSize = TextSize.overline, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(OnCover).padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                tileBar(downloading, finished, progress?.takeIf { it > 0 })?.let { bar ->
+                    Box(Modifier.fillMaxWidth().height(ReadBarHeight).clip(RoundedCornerShape(2.dp)).background(Color(0x99000000))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(bar.coerceIn(0f, 1f)).clip(RoundedCornerShape(2.dp)).background(Color.White))
+                    }
                 }
             }
-            if (downloaded || downloading != null) {
-                val description = stringResource(R.string.downloaded_mark)
-                Box(
-                    Modifier.align(Alignment.BottomEnd).padding(CoverBadgeInset).size(24.dp).clip(RoundedCornerShape(12.dp))
-                        .background(shelf.fg).semantics { contentDescription = description },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (downloading != null) Spinner(size = 14.dp, onDark = true)
-                    else Icon(Icons.Outlined.DownloadDone, null, tint = shelf.inverse, modifier = Modifier.size(14.dp))
+            if (onDownload != null) {
+                Box(Modifier.align(Alignment.TopStart).size(48.dp).clickable(role = Role.Button, onClick = onDownload)) {
+                    Icon(
+                        Icons.Outlined.Download, stringResource(R.string.download_book, title), tint = Color.White,
+                        modifier = Modifier.padding(4.dp).size(CoverBadgeSize).clip(RoundedCornerShape(6.dp)).background(OnCover).padding(4.dp),
+                    )
                 }
             }
             if (menu.isNotEmpty() && selected == null) {
                 MoreMenu(stringResource(R.string.more_options, title), menu, Modifier.align(Alignment.TopEnd), onImage = true)
             }
         }
-        // Every tile keeps the bar's room, so the titles of a row share a line whether a book has one or not
-        val bar = tileBar(downloading, finished, progress)
-        if (bar != null) ReadBar(bar, Modifier.fillMaxWidth().padding(top = Space.s))
-        else Spacer(Modifier.padding(top = Space.s).height(ReadBarHeight))
         Spacer(Modifier.height(Space.s))
         Text(title, color = shelf.fg, fontSize = TextSize.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
-        if (authors.isNotEmpty()) {
-            Text(authors.joinToString(", "), color = shelf.muted, fontSize = TextSize.caption, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (finished) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DoneAll, null, tint = shelf.muted, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(Space.xs))
-                Text(stringResource(R.string.finished), color = shelf.muted, fontSize = TextSize.caption, lineHeight = 16.sp)
-            }
-        } else if (progress != null && progress > 0) {
-            Text(percent(progress), color = shelf.muted, fontSize = TextSize.caption, lineHeight = 16.sp)
-        }
+        ByLine(authors, TextSize.label)
     }
+}
+
+/** Who wrote a book, or that nobody says so, as the web panel points out. */
+@Composable
+fun ByLine(authors: List<String>, size: androidx.compose.ui.unit.TextUnit) {
+    if (authors.isNotEmpty()) {
+        Text(authors.joinToString(", "), color = shelf.muted, fontSize = size, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Error, null, tint = shelf.fg, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(Space.xs))
+        Text(stringResource(R.string.no_author), color = shelf.fg, fontSize = size, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Whether a book is picked, while selecting. */
+@Composable
+fun PickMark(selected: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(28.dp).clip(CircleShape).background(if (selected) shelf.fg else shelf.bg.copy(alpha = 0.85f)).border(2.dp, shelf.fg, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Icon(Icons.Outlined.Check, null, tint = shelf.inverse, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Content that is read again when pulled down. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    // Only a pull shows the wheel: reading again on its own is silent
+    var pulled by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing && pulled, onRefresh = { pulled = true; onRefresh() }, state = pull, modifier = Modifier.fillMaxSize(),
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pull, isRefreshing = refreshing && pulled, modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = shelf.pane, color = shelf.fg,
+            )
+        },
+    ) { content() }
 }
 
 /** One line saying whether reading positions reached the server, with a retry. */
@@ -319,8 +366,8 @@ fun SyncButton(status: SyncStatus, onSync: () -> Unit) {
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(top = Space.s, bottom = Space.m), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text.uppercase(), color = shelf.muted, fontSize = TextSize.overline, fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f).semantics { heading() },
+            text, color = shelf.fg, fontSize = TextSize.body, fontWeight = FontWeight.Bold, lineHeight = 20.sp,
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         trailing()
     }

@@ -128,12 +128,24 @@ pub fn router(config: Config) -> Router {
         .route("/api/folders/rename", post(api_rename_folder))
         .route("/api/folders/move", post(api_move_folder))
         .route("/api/folders/delete", post(api_delete_folder))
-        .route("/api/books", get(api_books))
+        .route("/api/server", get(api_server))
+        .route("/api/books", get(api_books).layer(CompressionLayer::new()))
         .route("/api/books/{document}", get(api_book))
         .route("/api/books/move", post(api_move_books))
         .route("/api/books/rename", post(api_rename_book))
         .route("/api/books/delete", post(api_delete_books))
         .route("/api/books/rows", post(api_book_rows))
+        .route(
+            "/api/books/edit",
+            get(edit::api_get)
+                .post(edit::api_save)
+                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route("/api/books/reset", post(edit::api_reset))
+        .route(
+            "/api/maintenance",
+            get(crate::maintenance::api_get).post(crate::maintenance::api_change),
+        )
         .route("/admin/edit/{*path}", get(edit::edit_page))
         .route(
             "/admin/edit",
@@ -636,6 +648,29 @@ fn about_data(state: &AppState) -> serde_json::Value {
         "watch": config.watch,
         "scanMinutes": config.scan_interval_secs.div_ceil(60),
     })
+}
+
+/// What an app needs to know to manage the library: this server's version and
+/// folders, whether the books can be changed, and the token of the requests that
+/// ask for one in `X-CSRF-Token`. Only for a signed-in user, never for an API key.
+async fn api_server(State(state): State<AppState>) -> Response {
+    let about = about_data(&state);
+    let mut formats: Vec<&String> = state.config.allowed_extensions.iter().collect();
+    formats.sort();
+    let body = json!({
+        "version": about["version"],
+        "channel": about["channel"],
+        "books_dir": about["booksDir"],
+        "data_dir": about["dataDir"],
+        "watch": about["watch"],
+        "scan_minutes": about["scanMinutes"],
+        "read_only": !library_writable(&state).await,
+        "auth": state.auth.enabled(),
+        "articles_folder": state.library.articles_folder(),
+        "formats": formats,
+        "csrf": state.auth.csrf_token(),
+    });
+    ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
 /// Adds the selected book to the library data, for the inspector.
@@ -1178,7 +1213,11 @@ fn api_book_json(book: &Book, document: Option<&str>) -> serde_json::Value {
         "size": book.size,
         "modified": book.modified.timestamp(),
         "is_article": book.article,
+        "readable": book.readable,
+        "edited": book.edited,
         "has_cover": book.has_cover,
+        // Changes with the cover, for the `v` parameter of its address
+        "cover_version": book.has_cover.then(|| covers::version(book)),
         "cover_url": cover_url,
         "thumb_url": thumb_url,
     })

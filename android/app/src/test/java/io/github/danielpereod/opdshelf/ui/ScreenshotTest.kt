@@ -15,15 +15,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +102,9 @@ class ScreenshotTest {
 
     private fun click(text: String) = compose.onAllNodes(hasText(text)).onFirst().performClick()
 
+    /** The list on screen; the other one is the sidebar's. */
+    private fun screenList() = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst()
+
     private fun show(): LibraryViewModel {
         val library = LibraryViewModel(compose.activity.application)
         compose.setContent { AppTheme { Main(library) {} } }
@@ -149,35 +158,128 @@ class ScreenshotTest {
         shot("02-conectar")
     }
 
+    /** The full catalog stays available after the first offline downloads. */
+    @Test
+    fun downloadFromCatalog() = verifyCatalogDownload(grid = true)
+
+    @Test
+    fun downloadFromList() = verifyCatalogDownload(grid = false)
+
+    private fun verifyCatalogDownload(grid: Boolean) {
+        configure()
+        downloadSome()
+        val store = compose.activity.app.store
+        check(store.books.value.isNotEmpty() && store.books.value.none { it.title == "Drácula" })
+        compose.activity.app.settings.exploreGrid = grid
+        show()
+        waitFor("Drácula")
+        compose.onAllNodes(hasContentDescription("Descargar Drácula")).onFirst().performClick()
+        compose.waitUntil(15_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            store.books.value.any { it.title == "Drácula" && store.file(it).length() > 0 }
+        }
+        shot(if (grid) "04b-biblioteca-descarga" else "04c-lista-descarga")
+    }
+
     private fun screens(suffix: String) {
         configure()
         downloadSome()
         val library = show()
+        val sidebarVisible = compose.onAllNodes(hasText("En este dispositivo")).fetchSemanticsNodes().isNotEmpty()
+        click(if (sidebarVisible) "En este dispositivo" else "Mis libros")
         waitFor("Seguir leyendo")
         shot("03-inicio$suffix")
+        val homeGrid = compose.onNodeWithTag("homeGrid")
+        homeGrid.performScrollToNode(hasText("Leyendo 1"))
         click("Leyendo 1")
         shot("03b-inicio-leyendo$suffix")
+        homeGrid.performScrollToIndex(0)
         click("Todos")
         // A long press picks books to act on several at once
-        compose.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToNode(hasText("Platero y yo"))
+        val selectedBook = compose.activity.app.store.books.value.single { it.title == "Platero y yo" }
+        homeGrid.performScrollToKey(selectedBook.id)
         compose.onAllNodes(hasText("Platero y yo")).onFirst().performTouchInput { longClick() }
         waitFor("1 seleccionado")
         shot("03c-inicio-seleccion$suffix")
         compose.onNodeWithContentDescription("Cancelar selección").performClick()
-        click("Explorar")
-        waitFor("Rimas")
-        shot("04-explorar$suffix")
-        click("Autores")
-        waitFor("Benito Pérez Galdós")
-        shot("05-autores$suffix")
-        click("Recientes")
-        waitFor("Rimas")
-        click("Rimas")
-        waitFor("Descargar · ")
+        click(if (sidebarVisible) "Todos los libros" else "Biblioteca")
+        waitFor("Drácula")
+        shot("04-biblioteca$suffix")
+        compose.runOnUiThread { library.showDetail("Poesía/Rimas.epub") }
+        waitFor("Bécquer")
         shot("06-ficha$suffix")
         compose.runOnUiThread { library.closeDetail() }
         click("Ajustes")
         shot("07-ajustes$suffix")
+    }
+
+    /** The library as in the web panel: the sidebar, a shelf, the list, and picking several books. */
+    @Test
+    fun library() {
+        configure()
+        val library = show()
+        click("Biblioteca")
+        waitFor("Rimas")
+        compose.onNodeWithContentDescription("Estanterías").performClick()
+        waitFor("Añadidos esta semana")
+        shot("05-menu")
+        val sidebar = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onLast()
+        sidebar.performScrollToNode(hasText("FORMATOS"))
+        click("AUTORES")
+        shot("05b-menu-autores")
+        sidebar.performScrollToNode(hasText("Ciencia ficción"))
+        compose.onAllNodes(hasText("Ciencia ficción")).onFirst().performClick()
+        waitFor("Verne")
+        shot("12-carpeta")
+        compose.runOnUiThread { library.openShelf(io.github.danielpereod.opdshelf.data.Shelf.All) }
+        waitFor("Rimas")
+        compose.onAllNodes(hasText("Rimas")).onFirst().performTouchInput { longClick() }
+        waitFor("1 seleccionado")
+        shot("12c-biblioteca-seleccion")
+    }
+
+    /** A book's details: its data and progress, its notes, and the form that edits it. */
+    @Test
+    fun details() {
+        configure()
+        val library = show()
+        compose.waitUntil(15_000) { library.catalog.value.loaded }
+        compose.runOnUiThread { library.showDetail("Clásicos/Don Quijote de la Mancha.epub") }
+        waitFor("Kobo Libra 2")
+        shot("06b-ficha")
+        compose.onNode(androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Kobo Libra 2"))).performTouchInput {
+            swipe(bottomCenter.copy(y = bottom * 0.9f), topCenter.copy(y = bottom * 0.1f), 400)
+        }
+        shot("06c-ficha-datos")
+        click("Subrayados")
+        waitFor("En un lugar de la Mancha")
+        shot("06d-ficha-notas")
+        click("Editar")
+        waitFor("Subir imagen")
+        shot("06e-ficha-editar")
+    }
+
+    /** The pages of the server: devices, statistics, maintenance, connections and about. */
+    @Test
+    fun pages() = serverPages("")
+
+    @Test
+    @Config(qualifiers = "es-rES-w1280dp-h800dp-land-night-xhdpi")
+    fun pagesTabletDark() = serverPages("-tablet-oscuro")
+
+    private fun serverPages(suffix: String) {
+        configure()
+        val library = show()
+        compose.waitUntil(15_000) { library.catalog.value.loaded }
+        listOf(
+            Triple(Page.Devices, "Kobo Libra 2", "16-dispositivos"), Triple(Page.Stats, "DÍA".lowercase(), "14d-estadisticas"),
+            Triple(Page.Maintenance, "Mismo ", "17-mantenimiento"), Triple(Page.Connections, "Llaves", "18-conexiones"),
+            Triple(Page.Server, "2.0.0", "19-servidor"),
+        ).forEach { (page, text, name) ->
+            compose.runOnUiThread { library.openPage(page) }
+            waitFor(text)
+            shot(name + suffix)
+        }
     }
 
     /** Every highlight of the library and the daily review; the server needs some highlights. */
@@ -188,7 +290,8 @@ class ScreenshotTest {
         click("Subrayados")
         waitFor("Unos pocos subrayados")
         shot("08-subrayados")
-        compose.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToNode(hasText("TODOS LOS SUBRAYADOS"))
+        screenList().performScrollToNode(hasText("Por libro"))
+        click("Por libro")
         shot("08b-subrayados-todos")
     }
 
@@ -218,29 +321,6 @@ class ScreenshotTest {
             }
         }
         shot("15-notas")
-    }
-
-    /** Folders on the server, with the button to make one, and a book's details with Move to folder. */
-    @Test
-    fun folders() {
-        configure()
-        show()
-        click("Explorar")
-        click("Carpetas")
-        compose.waitUntil(15_000) {
-            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Nueva carpeta")).fetchSemanticsNodes().isNotEmpty()
-        }
-        shot("12-carpetas")
-        click("Recientes")
-        waitFor("Rimas")
-        // A long press picks books to download or move several at once
-        compose.onAllNodes(hasText("Rimas")).onFirst().performTouchInput { longClick() }
-        waitFor("1 seleccionado")
-        shot("12c-explorar-seleccion")
-        compose.onNodeWithContentDescription("Cancelar selección").performClick()
-        click("Rimas")
-        waitFor("Mover a carpeta")
-        shot("12b-ficha-mover")
     }
 
     // -----------------------------------------------------------------------
@@ -286,7 +366,7 @@ class ScreenshotTest {
             AppTheme {
                 Column(Modifier.fillMaxSize().background(shelf.bg)) {
                     StatsStrip(library.stats.value, onOpen = {}, modifier = Modifier.padding(16.dp))
-                    StatsScreen(library, onBack = {}, showBook = {}, modifier = Modifier.weight(1f))
+                    StatsScreen(library, onBack = {}, openBook = {}, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -478,29 +558,17 @@ class ScreenshotTest {
         shot("09-lector-controles-sepia")
     }
 
-    /** Without the server, Explore keeps the downloaded books at hand. */
+    /** What the library shows while the server answers, as a grid and as a list. */
     @Test
-    fun exploreOffline() {
-        configure()
-        downloadSome()
-        compose.activity.app.settings.serverUrl = "http://127.0.0.1:9"
-        show()
-        click("Explorar")
-        waitFor("No se puede acceder al servidor")
-        shot("04b-explorar-sin-conexion")
-    }
-
-    /** What Explore shows while the server answers, as a grid and as a list of authors. */
-    @Test
-    fun exploreLoading() {
-        var folders by mutableStateOf(false)
+    fun libraryLoading() {
+        var grid by mutableStateOf(true)
         compose.mainClock.autoAdvance = false
-        compose.setContent { AppTheme { Box(Modifier.fillMaxSize().background(shelf.bg)) { LoadingSkeleton(folders = folders, grid = true) } } }
+        compose.setContent { AppTheme { Box(Modifier.fillMaxSize().background(shelf.bg)) { LoadingSkeleton(grid = grid) } } }
         compose.mainClock.advanceTimeBy(800)
-        shot("04c-explorar-cargando")
-        folders = true
+        shot("04c-biblioteca-cargando")
+        grid = false
         compose.mainClock.advanceTimeBy(800)
-        shot("04d-autores-cargando")
+        shot("04d-biblioteca-cargando-lista")
     }
 
     /** The reading settings scrolled to margins, justification and brightness. */
@@ -586,7 +654,7 @@ class ScreenshotTest {
     fun upload() {
         configure()
         val library = show()
-        waitFor("Explorar")
+        waitFor("Biblioteca")
         val cache = compose.activity.cacheDir
         val book = File(cache, "La Regenta.epub")
         File(System.getenv("UPLOAD_BOOK") ?: error("UPLOAD_BOOK")).copyTo(book, overwrite = true)

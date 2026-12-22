@@ -2,35 +2,33 @@ package io.github.danielpereod.opdshelf.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,15 +42,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.danielpereod.opdshelf.BuildConfig
 import io.github.danielpereod.opdshelf.R
 import io.github.danielpereod.opdshelf.app
+import io.github.danielpereod.opdshelf.data.inside
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 @Composable
-fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect: () -> Unit, modifier: Modifier) {
+fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect: () -> Unit, openPage: (Page) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val settings = context.app.settings
     val status by library.syncStatus.collectAsState()
@@ -63,7 +68,6 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmRemoveAll by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     Column(modifier.fillMaxSize().background(shelf.bg)) {
         Header(stringResource(R.string.tab_settings))
@@ -73,14 +77,9 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
         ) {
           Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth().padding(horizontal = edgePadding, vertical = Space.s)) {
             SectionTitle(stringResource(R.string.app_theme), Modifier.padding(top = Space.l))
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                listOf(R.string.theme_system, R.string.theme_light, R.string.theme_dark).forEachIndexed { i, label ->
-                    Pill(stringResource(label), AppearanceState.mode == i) {
-                        AppearanceState.mode = i
-                        settings.appearance = i
-                    }
-                }
+            Segmented(listOf(R.string.theme_system, R.string.theme_light, R.string.theme_dark).map { stringResource(it) }, AppearanceState.mode) {
+                AppearanceState.mode = it
+                settings.appearance = it
             }
 
             SectionTitle(stringResource(R.string.settings_server), Modifier.padding(top = Space.xxl))
@@ -94,6 +93,16 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
                 InfoRow(stringResource(R.string.username), settings.username.ifEmpty { "—" })
                 Spacer(Modifier.height(Space.l))
                 SecondaryButton(stringResource(R.string.change_server), { editServer = true }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(Space.l))
+                Card {
+                    NavRow(Icons.Outlined.Devices, stringResource(R.string.devices), stringResource(R.string.devices_text)) { openPage(Page.Devices) }
+                    HorizontalDivider(color = shelf.line)
+                    NavRow(Icons.Outlined.Key, stringResource(R.string.connections), stringResource(R.string.connections_text)) { openPage(Page.Connections) }
+                    HorizontalDivider(color = shelf.line)
+                    NavRow(Icons.Outlined.CleaningServices, stringResource(R.string.maintenance), stringResource(R.string.maintenance_text)) { openPage(Page.Maintenance) }
+                    HorizontalDivider(color = shelf.line)
+                    NavRow(Icons.Outlined.Info, stringResource(R.string.this_server), stringResource(R.string.this_server_text)) { openPage(Page.Server) }
+                }
             }
 
             SectionTitle(stringResource(R.string.settings_sync), Modifier.padding(top = Space.xxl))
@@ -106,30 +115,6 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
             )
             Spacer(Modifier.height(Space.m))
             Text(stringResource(R.string.sync_short), color = shelf.muted, fontSize = TextSize.label, lineHeight = 20.sp)
-            // KOReader syncs through the OPDShelf plugin, which the web panel hands out set up for this server
-            SectionTitle(stringResource(R.string.koreader_title), Modifier.padding(top = Space.xxl))
-            Text(stringResource(R.string.koreader_plugin), color = shelf.muted, fontSize = TextSize.label, lineHeight = 20.sp)
-            if (settings.isConfigured) {
-                val url = settings.serverUrl
-                val copied = stringResource(R.string.copied)
-                Spacer(Modifier.height(Space.l))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(shelf.soft)
-                        .padding(start = Space.l, end = Space.xs, top = Space.s, bottom = Space.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                        Text(stringResource(R.string.koreader_manual), color = shelf.muted, fontSize = TextSize.caption, lineHeight = 16.sp)
-                        Text(url, color = shelf.fg, fontSize = TextSize.bodySmall, lineHeight = 20.sp, fontFamily = Mono)
-                    }
-                    IconButton(onClick = {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
-                        android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy), tint = shelf.fg)
-                    }
-                }
-            }
 
             SectionTitle(stringResource(R.string.settings_storage), Modifier.padding(top = Space.xxl))
             InfoRow(
@@ -257,7 +242,7 @@ fun SettingsScreen(library: LibraryViewModel, onSaved: () -> Unit, onDisconnect:
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+fun InfoRow(label: String, value: String) {
     // Label and value side by side while they fit, one above the other with large fonts or long values
     val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f || value.length > 28
     Column {

@@ -16,6 +16,7 @@ fun Context.describe(e: Throwable): String = when (e) {
     is SocketTimeoutException -> getString(R.string.error_timeout)
     is HttpError -> when {
         e.code == 401 -> getString(R.string.error_login)
+        e.reason == HttpError.OLD_SERVER -> getString(R.string.error_old_server)
         // What the server refused, by its code, in the app's words
         e.reason == "not_empty" -> getString(R.string.error_folder_not_empty)
         e.reason == "exists" -> getString(R.string.error_exists)
@@ -31,6 +32,8 @@ fun Context.describe(e: Throwable): String = when (e) {
         e.message.isNullOrBlank() || e.message!!.startsWith("${e.code} ") -> getString(R.string.error_server, e.code)
         else -> e.message ?: e.code.toString()
     }
+    // An IllegalArgumentException too, but not about the address
+    is kotlinx.serialization.SerializationException -> getString(R.string.error_answer)
     // OkHttp refuses an address it cannot read with an English message
     is IllegalArgumentException -> getString(R.string.error_address)
     is java.net.MalformedURLException -> getString(R.string.error_address)

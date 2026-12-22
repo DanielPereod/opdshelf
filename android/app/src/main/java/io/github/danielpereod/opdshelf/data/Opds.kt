@@ -196,7 +196,7 @@ val Entry.folderPath: String?
 val Entry.folderBookCount: Int?
     get() = summary?.let { Regex("""^\s*(\d+)""").find(it) }?.groupValues?.get(1)?.toIntOrNull()
 
-private const val BOOK_ID = "urn:opdshelf:book:"
+internal const val BOOK_ID = "urn:opdshelf:book:"
 
 /**
  * The id of a book inside the folder [from] once the folder is moved to [to],

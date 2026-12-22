@@ -142,15 +142,17 @@ class MarksTest {
             ),
         )
         val byPath = library.byPath()
-        assertEquals(RemoteReading(0.4, false), byPath["Reading.epub"])
+        assertEquals(0.4 to false, byPath["Reading.epub"]?.let { it.percentage to it.finished })
         assertEquals(true, byPath["Done.epub"]?.finished)
-        assertEquals(RemoteReading(1.0, true), byPath["Marked.epub"])
+        assertEquals(1.0 to true, byPath["Marked.epub"]?.let { it.percentage to it.finished })
         assertNull(byPath["Reset.epub"])
-        assertEquals(RemoteReading(0.3, false), byPath["Again.epub"])
-        assertEquals(RemoteReading(1.0, true), byPath["Only.epub"])
+        assertEquals(0.3 to false, byPath["Again.epub"]?.let { it.percentage to it.finished })
+        assertEquals(1.0 to true, byPath["Only.epub"]?.let { it.percentage to it.finished })
         assertNull(byPath["Unstarted.epub"])
         assertEquals(5, byPath.size)
         assertEquals(ReadMark(ReadMark.UNREAD, 200), library.marksByDocument()["reset"])
+        // When it was last read or marked, to sort by it
+        assertEquals(50L, byPath["Only.epub"]?.at)
     }
 
     @Test
@@ -158,7 +160,7 @@ class MarksTest {
         val text = """{"books":[{"document":"d","path":"A.epub","title":"A","current":{"progress":"/p","percentage":0.5,"device":"Kobo","device_id":"k","timestamp":9}}],
             "marks":[{"document":"d","path":"A.epub","title":"A","state":"read","at":10}],"server_time":11}"""
         val library = json.decodeFromString(LibraryProgress.serializer(), text)
-        assertEquals(RemoteReading(1.0, true), library.byPath()["A.epub"])
+        assertEquals(1.0 to true, library.byPath()["A.epub"]?.let { it.percentage to it.finished })
         val progress = json.decodeFromString(
             ProgressResponse.serializer(), """{"document":"d","current":null,"history":[],"mark":{"state":"unread","at":5},"server_time":6}""",
         )

@@ -2,4 +2,6 @@
 <paths>
     <!-- Updates of the app, downloaded from the server -->
     <cache-path name="updates" path="updates/" />
+    <!-- Highlights exported to share -->
+    <cache-path name="exports" path="exports/" />
 </paths>

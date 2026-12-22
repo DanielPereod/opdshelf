@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tab_settings">Ajustes</string>
-    <string name="cannot_load">No se puede cargar el catálogo: %1$s</string>
     <string name="retry">Reintentar</string>
     <string name="read">Leer</string>
     <string name="download">Descargar</string>
+    <string name="download_book">Descargar %1$s</string>
     <string name="remove_from_device">Quitar del dispositivo</string>
     <string name="server">Dirección del servidor</string>
     <string name="username">Usuario</string>
@@ -40,18 +40,14 @@
     <string name="connect_server">Conectar mi servidor</string>
     <string name="connect_title">Tu servidor</string>
     <string name="connect_text">Usa la dirección con la que abres OPDShelf en el navegador, y el mismo usuario y contraseña.</string>
-    <string name="continue_at">Seguir leyendo · %1$s</string>
     <string name="continue_reading">Seguir leyendo</string>
     <string name="details">Detalles</string>
     <string name="disconnect">Desconectar de este servidor</string>
     <string name="disconnect_title">¿Desconectar?</string>
     <string name="disconnect_text">La app olvida el servidor y su usuario. Los libros descargados se quedan en este dispositivo.</string>
-    <string name="download_help">Una vez descargado puedes leerlo sin conexión. Tu posición se envía cuando vuelvas a tenerla.</string>
-    <string name="download_title">Descargar %1$s</string>
     <string name="downloaded">«%1$s» listo para leer sin conexión</string>
     <string name="downloaded_mark">En este dispositivo</string>
     <string name="downloading">Descargando… %1$s</string>
-    <string name="empty_feed_text">Aquí todavía no hay libros.</string>
     <string name="explore_library">Explorar la biblioteca</string>
     <string name="feature_library_title">Toda tu biblioteca</string>
     <string name="feature_library_text">Explora y busca los libros de tu servidor OPDShelf.</string>
@@ -65,9 +61,6 @@
     <string name="show_password">Mostrar contraseña</string>
     <string name="home_empty_title">Aún no hay libros en este dispositivo</string>
     <string name="home_empty_text">Descarga libros de tu biblioteca para leerlos aquí, también sin conexión.</string>
-    <string name="home_hint">Toca un libro para leerlo. Pulsa ⋮ o mantenlo pulsado para ver más opciones.</string>
-    <string name="left_on">Lo dejaste en %1$s</string>
-    <string name="marked_on">Punto marcado en %1$s</string>
     <string name="no_results">Sin resultados</string>
     <string name="no_results_text">Prueba con otras palabras o busca por autor.</string>
     <string name="on_device">En este dispositivo</string>
@@ -78,11 +71,7 @@
     <string name="remove_title">¿Quitar de este dispositivo?</string>
     <string name="remove_text">«%1$s» se borrará de este dispositivo. Puedes volver a descargarlo cuando quieras.</string>
     <string name="removed">«%1$s» quitado de este dispositivo</string>
-    <string name="results_for">Resultados de «%1$s»</string>
     <string name="save_and_check">Guardar y comprobar</string>
-    <string name="search_hint">Buscar título o autor</string>
-    <string name="section_recent">Recientes</string>
-    <string name="section_title">A–Z</string>
     <string name="section_authors">Autores</string>
     <string name="section_series">Series</string>
     <string name="section_folders">Carpetas</string>
@@ -94,15 +83,11 @@
     <string name="sort_recent">Recientes</string>
     <string name="sort_title">Título</string>
     <string name="sort_progress">Progreso</string>
-    <string name="start_reading">Empieza a leer</string>
-    <string name="summary">Sinopsis</string>
     <string name="sync_done">Cambios sincronizados %1$s</string>
     <string name="sync_ready">Los cambios se sincronizan solos</string>
     <string name="sync_sending">Enviando cambios…</string>
     <string name="sync_now">Sincronizar</string>
-    <string name="sync_explained">Por dónde vas en cada libro se guarda en este dispositivo y se envía al servidor en cuanto hay conexión. Al abrir un libro, la app va a la posición más reciente de cualquier dispositivo.</string>
     <string name="tab_home">Mis libros</string>
-    <string name="tab_explore">Explorar</string>
     <string name="version">Versión</string>
     <string name="welcome_title">Tu biblioteca, en todos tus dispositivos</string>
     <string name="welcome_text">OPDShelf trae a este móvil los libros de tu servidor y mantiene sincronizado por dónde vas.</string>
@@ -149,7 +134,6 @@
     <string name="more_options">Más opciones de %1$s</string>
     <string name="cancel_download">Cancelar descarga</string>
     <string name="download_cancelled">Descarga cancelada</string>
-    <string name="downloaded_short">Descargado</string>
     <string name="read_title">Leer %1$s</string>
     <string name="app_theme">Apariencia</string>
     <string name="theme_system">Sistema</string>
@@ -160,12 +144,6 @@
     <string name="remove_all_title">¿Quitar todos los libros de este dispositivo?</string>
     <string name="remove_all_text">Se borran los libros descargados de este dispositivo. Las posiciones de lectura se conservan en el servidor.</string>
     <string name="project_link">Proyecto y avisos de fallos</string>
-    <string name="empty_authors">Todavía no hay autores</string>
-    <string name="empty_authors_text">Los autores salen de los metadatos de los libros.</string>
-    <string name="empty_series">Este servidor no tiene series</string>
-    <string name="empty_series_text">Las series salen de los metadatos de los libros, como el campo serie de Calibre.</string>
-    <string name="empty_folders">No hay carpetas</string>
-    <string name="empty_folders_text">Todos los libros están directamente en la carpeta de la biblioteca.</string>
     <string name="empty_library">La biblioteca está vacía</string>
     <string name="empty_library_text">Añade libros a la carpeta del servidor y aparecerán aquí.</string>
     <string name="prev_chapter">Capítulo anterior</string>
@@ -173,12 +151,10 @@
     <string name="book_progress">Progreso del libro</string>
     <string name="text_title">Texto</string>
     <string name="theme_sample">Aa</string>
-    <string name="open">Abrir</string>
     <string name="disconnect_short">Desconectar</string>
     <string name="logo">OPDShelf</string>
     <string name="mark_finished">Marcar como terminado</string>
     <string name="mark_unfinished">Marcar como no terminado</string>
-    <string name="finished">Terminado</string>
     <string name="filter_all">Todos</string>
     <string name="filter_reading">Leyendo</string>
     <string name="filter_unread">Sin empezar</string>
@@ -211,8 +187,6 @@
     <string name="meta_issued">Publicado</string>
     <string name="meta_language">Idioma</string>
     <string name="meta_subjects">Temas</string>
-    <string name="about_book">Sobre el libro</string>
-    <string name="offline_band">No se puede acceder al servidor. Mostrando los libros descargados.</string>
     <string name="bookmark_removed">Marcador quitado</string>
     <string name="undo">Deshacer</string>
     <string name="select">Seleccionar</string>
@@ -234,7 +208,6 @@
     <string name="highlight">Subrayar</string>
     <string name="add_note">Nota</string>
     <string name="highlights">Subrayados</string>
-    <string name="highlights_and_notes">Subrayados y notas</string>
     <string name="no_highlights">Aún no hay subrayados</string>
     <string name="no_highlights_text">Selecciona texto mientras lees para subrayarlo o añadir una nota. Los subrayados hechos en la web o en KOReader también aparecen aquí.</string>
     <string name="note_hint">Escribe una nota… Pulsa / para títulos, listas y más</string>
@@ -262,7 +235,6 @@
     <string name="color_cyan">Cian</string>
     <string name="color_olive">Oliva</string>
     <string name="color_gray">Gris</string>
-    <string name="highlight_color">Color</string>
     <plurals name="highlights_count"><item quantity="one">%1$d subrayado · %2$d con nota</item><item quantity="other">%1$d subrayados · %2$d con nota</item></plurals>
     <plurals name="notes_count"><item quantity="one">%1$d nota</item><item quantity="other">%1$d notas</item></plurals>
     <string name="note">Nota</string>
@@ -315,7 +287,6 @@
     <string name="moved_to_top">\"%1$s\" movido a la raíz de la biblioteca</string>
     <string name="empty_folder">Esta carpeta está vacía</string>
     <string name="empty_folder_text">Abre un libro y elige Mover a carpeta para ponerlo aquí.</string>
-    <string name="empty_folders_add">Crea carpetas aquí y mueve libros a ellas desde su ficha.</string>
     <string name="add_books">Añadir libros</string>
     <string name="upload_folder">Carpeta en el servidor</string>
     <string name="upload_change_folder">Cambiar</string>
@@ -346,7 +317,6 @@
     <string name="error_invalid_name">Ese nombre no vale. Evita la / y nombres como . o ..</string>
     <string name="error_into_itself">Una carpeta no puede ir dentro de sí misma ni de una de sus subcarpetas.</string>
     <string name="error_not_found">Ya no está en el servidor. Desliza hacia abajo para actualizar la lista.</string>
-    <string name="download_selected">Descargar los seleccionados</string>
     <plurals name="moved_count"><item quantity="one">%1$d libro movido a %2$s</item><item quantity="many">%1$d libros movidos a %2$s</item><item quantity="other">%1$d libros movidos a %2$s</item></plurals>
     <plurals name="move_failed_count"><item quantity="one">%1$d no se ha podido mover</item><item quantity="many">%1$d no se han podido mover</item><item quantity="other">%1$d no se han podido mover</item></plurals>
     <!-- Estadísticas de lectura -->
@@ -369,8 +339,6 @@
     <plurals name="stats_days"><item quantity="one">%1$d día</item><item quantity="many">%1$d días</item><item quantity="other">%1$d días</item></plurals>
     <string name="stats_longest">La más larga: %1$s</string>
     <string name="stats_last_30">Últimos 30 días</string>
-    <plurals name="stats_reading_days"><item quantity="one">%1$d día con lectura</item><item quantity="many">%1$d días con lectura</item><item quantity="other">%1$d días con lectura</item></plurals>
-    <string name="stats_finished_year">Terminados este año</string>
     <string name="stats_in_year">Libros en %1$s</string>
     <string name="stats_per_day">Tiempo leído por día</string>
     <string name="stats_per_month">Libros terminados por mes</string>
@@ -390,7 +358,6 @@
     <string name="select_all">Seleccionar todo</string>
     <string name="deselect_all">Deseleccionar todo</string>
     <!-- On a cover tile with no picture, when the format is unknown -->
-    <string name="cover_book">Libro</string>
     <!-- Artículos guardados desde una dirección web -->
     <string name="section_articles">Artículos</string>
     <string name="save_article">Guardar como artículo</string>
@@ -419,4 +386,211 @@
     <string name="update_failed">No se pudo actualizar: %1$s</string>
     <string name="update_check_failed">No se pudo buscar actualizaciones: %1$s</string>
     <string name="update_invalid">El archivo descargado no es una actualización de esta app.</string>
+    <!-- The library, its books and the server, as in the web panel -->
+    <string name="tab_library">Biblioteca</string>
+    <string name="shelves">Estanterías</string>
+    <string name="side_activity">Actividad</string>
+    <string name="devices">Dispositivos</string>
+    <string name="statistics">Estadísticas</string>
+    <string name="maintenance">Mantenimiento</string>
+    <string name="connections">Apps y conexiones</string>
+    <string name="this_server">Sobre el servidor</string>
+    <string name="fold">Plegar %1$s</string>
+    <string name="unfold">Desplegar %1$s</string>
+    <string name="section_formats">Formatos</string>
+    <string name="live">En vivo</string>
+    <string name="connecting">Conectando…</string>
+    <string name="shelf_all">Todos los libros</string>
+    <string name="all_books">Todos los libros</string>
+    <string name="reading">Lectura</string>
+    <string name="shelf_recent">Añadidos esta semana</string>
+    <string name="shelf_incomplete">Faltan datos</string>
+    <string name="finished_short">Leído</string>
+    <string name="no_author">Autor desconocido</string>
+    <string name="order_newest">Más recientes</string>
+    <string name="order_title">Título A–Z</string>
+    <string name="order_title_desc">Título Z–A</string>
+    <string name="order_author">Autor</string>
+    <string name="order_size">Tamaño</string>
+    <string name="order_folder">Carpeta</string>
+    <string name="order_format">Formato</string>
+    <string name="see_all">Ver todo</string>
+    <string name="library_offline">No se llega al servidor. Se muestra la biblioteca de %1$s.</string>
+    <string name="read_only_band">La carpeta de libros es de solo lectura. Puedes leer los libros y editar sus datos, pero no subir, mover, renombrar ni borrar archivos.</string>
+    <string name="empty_reading">No estás leyendo nada</string>
+    <string name="empty_reading_text">Aquí aparecen los libros que empiezas en cualquier dispositivo.</string>
+    <string name="empty_finished">No hay libros terminados</string>
+    <string name="empty_finished_text">Los libros aparecen aquí cuando llegas al final o los marcas como terminados.</string>
+    <string name="empty_incomplete">Todos los libros tienen sus datos</string>
+    <string name="empty_incomplete_text">Aquí aparecerían los libros sin autor o sin portada.</string>
+    <string name="save_article_text">Pega la dirección de una página web para guardarla aquí, lista para leer sin menús ni anuncios.</string>
+    <string name="web_address">Dirección web</string>
+    <string name="error_old_server">El servidor es demasiado antiguo para esto. Actualiza OPDShelf en el servidor.</string>
+    <string name="cannot_load_page">No se puede cargar esta página</string>
+    <string name="edit">Editar</string>
+    <string name="edit_details">Editar datos</string>
+    <string name="rename_file">Renombrar archivo</string>
+    <string name="file_name">Nombre del archivo</string>
+    <string name="book_renamed">Renombrado a %1$s</string>
+    <string name="new_folder_inside">Nueva carpeta dentro</string>
+    <string name="delete_from_server">Borrar del servidor</string>
+    <string name="delete_book_text">Se borra el archivo %1$s de la carpeta de libros del servidor. No se puede deshacer.</string>
+    <string name="delete_books_text">Se borran sus archivos de la carpeta de libros del servidor. No se puede deshacer.</string>
+    <string name="discard_title">¿Descartar los cambios?</string>
+    <string name="discard_text">Los cambios de este libro no se han guardado.</string>
+    <string name="discard">Descartar</string>
+    <string name="keep_editing">Seguir editando</string>
+    <string name="not_started_anywhere">Aún no se ha empezado en ningún dispositivo.</string>
+    <string name="unknown_device">Dispositivo desconocido</string>
+    <string name="set_by_hand">marcada a mano</string>
+    <string name="meta_identifier">ISBN / identificador</string>
+    <string name="meta_file">Archivo</string>
+    <string name="meta_format">Formato</string>
+    <string name="meta_details">Datos</string>
+    <string name="details_edited">Editado en OPDShelf</string>
+    <string name="details_from_file">Del archivo</string>
+    <string name="no_book_id">El servidor no ha podido leer este archivo, así que no puede tener notas.</string>
+    <string name="edit_cannot_load">No se pueden cargar los datos</string>
+    <string name="isbn_invalid">No es un ISBN válido</string>
+    <string name="isbn_not_found">No se ha encontrado ningún libro con este ISBN</string>
+    <string name="isbn_help">Rellena el formulario desde Open Library o Google Books</string>
+    <string name="look_up">Buscar</string>
+    <string name="use_this_cover">Usar esta portada</string>
+    <string name="fill_form">Rellenar el formulario</string>
+    <string name="cover_unreadable">Esta imagen no se puede usar como portada</string>
+    <string name="restore">Recuperar</string>
+    <string name="restore_title">¿Recuperar los datos del archivo?</string>
+    <string name="restore_text">Se descartan tus cambios en este libro.</string>
+    <string name="details_restored">Recuperados los datos del archivo</string>
+    <string name="details_saved">Datos guardados</string>
+    <string name="upload_image">Subir imagen</string>
+    <string name="use_file_cover">Usar la portada del archivo</string>
+    <string name="file_cover_later">La portada del archivo vuelve al guardar.</string>
+    <string name="keep_cover">Mantener la portada actual</string>
+    <string name="field_title">Título</string>
+    <string name="field_authors">Autores</string>
+    <string name="field_authors_help">Separa con ;</string>
+    <string name="field_number">Número</string>
+    <string name="field_date">Fecha</string>
+    <string name="field_date_help">Escríbela como 2024, 2024-05 o 2024-05-31</string>
+    <string name="field_language_help">Usa un código como es o en-US</string>
+    <string name="field_identifier">ISBN / identificador</string>
+    <string name="field_subjects_help">Separa con ,</string>
+    <string name="field_description">Descripción</string>
+    <string name="edit_note_file">Lo guarda OPDShelf. El archivo del libro no se modifica.</string>
+    <string name="unsaved">Cambios sin guardar</string>
+    <string name="saving">Guardando…</string>
+    <string name="export_highlights">Exportar los subrayados</string>
+    <string name="export_markdown">En Markdown</string>
+    <string name="export_json">En JSON</string>
+    <string name="by_book">Por libro</string>
+    <string name="range_week">7 días</string>
+    <string name="range_month">30 días</string>
+    <string name="range_year">12 meses</string>
+    <string name="range_all">Siempre</string>
+    <string name="stats_last_7">Últimos 7 días</string>
+    <string name="stats_last_12">Últimos 12 meses</string>
+    <string name="stats_all_time">Desde siempre</string>
+    <string name="stats_finished">Libros terminados</string>
+    <string name="stats_in_7">en los últimos 7 días</string>
+    <string name="stats_in_30">en los últimos 30 días</string>
+    <string name="stats_in_12">en los últimos 12 meses</string>
+    <string name="stats_in_all">desde siempre</string>
+    <string name="stats_time_month">Tiempo leído por mes</string>
+    <string name="stats_time_year">Tiempo leído por año</string>
+    <string name="stats_top_7">Lo más leído en los últimos 7 días</string>
+    <string name="stats_top_12">Lo más leído en los últimos 12 meses</string>
+    <string name="stats_top_all">Lo más leído desde siempre</string>
+    <string name="nothing_read">nada leído</string>
+    <string name="nothing_read_range">Nada leído en este tiempo.</string>
+    <string name="devices_text">Por dónde va cada dispositivo y lo último que se ha leído</string>
+    <string name="online">En línea</string>
+    <string name="reconnecting">Reconectando…</string>
+    <string name="books_with_progress">Libros con progreso</string>
+    <string name="in_progress">%1$d a medias</string>
+    <string name="last_activity">Última actividad</string>
+    <string name="no_activity">Sin actividad todavía</string>
+    <string name="none_connected">Ninguno conectado ahora</string>
+    <string name="no_devices">Aún no hay dispositivos. Abre un libro aquí, en KOReader o en el lector web y aparecerá.</string>
+    <string name="connect_another">Conectar otro dispositivo</string>
+    <string name="recent_activity">Actividad reciente</string>
+    <string name="activity_marked">%1$s marcó un punto en %2$s</string>
+    <string name="activity_read">%1$s leyó %2$s</string>
+    <string name="activity_to">hasta el %1$s · %2$s</string>
+    <string name="this_device">este dispositivo</string>
+    <string name="connected_status">Conectado</string>
+    <string name="active_status">Activo ahora</string>
+    <string name="never_synced">Nunca ha sincronizado</string>
+    <string name="last_seen">Visto por última vez %1$s</string>
+    <string name="connections_count">%1$d conexiones</string>
+    <string name="forget">Olvidar</string>
+    <string name="forget_device">Olvidar %1$s</string>
+    <string name="forget_title">¿Olvidar %1$s?</string>
+    <string name="forget_text">Se borran sus posiciones guardadas. Los demás dispositivos conservan las suyas, y volverá a aparecer si sincroniza más adelante.</string>
+    <string name="device_forgotten">%1$s olvidado</string>
+    <string name="maintenance_text">Duplicados y datos de libros borrados</string>
+    <string name="duplicates">Posibles duplicados</string>
+    <string name="duplicates_text">Libros con el mismo archivo, o con el mismo título y autores. Borrar un libro quita su archivo de la carpeta de libros.</string>
+    <string name="no_duplicates">No hay duplicados</string>
+    <string name="show_dismissed">Volver a mostrar los descartados (%1$d)</string>
+    <string name="same_file">Mismo archivo</string>
+    <string name="same_title">Mismo título y autores</string>
+    <string name="keep_all">Conservar todos</string>
+    <string name="leftovers">Datos de libros borrados</string>
+    <string name="leftovers_text">Datos guardados de libros que ya no están en la biblioteca. También cuentan aquí las posiciones y subrayados de un libro que leíste en KOReader desde otro sitio.</string>
+    <string name="leftovers_empty_library">La biblioteca está vacía: no se puede limpiar nada hasta que vuelva la carpeta de libros.</string>
+    <string name="orphan_metadata">Datos editados</string>
+    <string name="orphan_covers">Portadas subidas</string>
+    <string name="orphan_progress">Posiciones de lectura</string>
+    <string name="orphan_highlights">Subrayados y notas</string>
+    <string name="orphan_marks">Marcas de leído</string>
+    <string name="clean">Limpiar</string>
+    <string name="clean_all">Limpiar todo</string>
+    <string name="clean_title">¿Limpiar estos datos?</string>
+    <string name="clean_text">Se borra para siempre lo guardado de libros que ya no están en la biblioteca.</string>
+    <string name="cleaned">Limpiado</string>
+    <string name="connections_text">OPDS, KOReader y llaves de API</string>
+    <string name="opds_title">Apps de lectura (OPDS)</string>
+    <string name="opds_text">Añade esta dirección como catálogo OPDS en KOReader, Moon+ Reader, Librera o cualquier otra app que los lea.</string>
+    <string name="opds_address">Dirección del catálogo</string>
+    <string name="opds_user">Entra como %1$s, con tu contraseña.</string>
+    <string name="api_keys">Llaves de API</string>
+    <string name="api_keys_text">Otra app, como una de notas, puede leer tu catálogo, estadísticas, subrayados, posiciones y portadas con una llave en lugar de tu contraseña. Una llave solo puede leer, y sirve hasta que la revoques.</string>
+    <string name="api_keys_open">El inicio de sesión está desactivado, así que la API está abierta a cualquiera que llegue a este servidor, con llave o sin ella.</string>
+    <string name="api_key_once">Copia la llave ahora: no se volverá a mostrar.</string>
+    <string name="api_key_header">Envíala en la cabecera «Authorization: Bearer».</string>
+    <string name="no_api_keys">Todavía no hay llaves de API.</string>
+    <string name="key_created">Creada %1$s</string>
+    <string name="key_used">Último uso %1$s</string>
+    <string name="key_unused">Sin usar todavía</string>
+    <string name="key_name">Nombre de la llave nueva</string>
+    <string name="key_name_hint">App de notas</string>
+    <string name="key_revoked">Llave revocada</string>
+    <string name="revoke">Revocar</string>
+    <string name="revoke_title">¿Revocar la llave «%1$s»?</string>
+    <string name="revoke_text">Las apps que la usan dejarán de leer al momento. No se puede deshacer.</string>
+    <string name="this_server_text">Versión, carpetas y libros nuevos</string>
+    <string name="channel">Canal</string>
+    <string name="channel_stable">Estable</string>
+    <string name="channel_beta">Beta</string>
+    <string name="books">Libros</string>
+    <string name="books_folder">Carpeta de libros</string>
+    <string name="data_folder">Carpeta de datos</string>
+    <string name="files">Archivos</string>
+    <string name="files_read_only">Solo lectura</string>
+    <string name="files_writable">Se pueden subir, mover y borrar</string>
+    <string name="watching">Libros nuevos</string>
+    <string name="watching_off">Se buscan cada vez que se abre la biblioteca</string>
+    <string name="documentation">Documentación</string>
+    <plurals name="delete_books_title"><item quantity="one">¿Borrar este libro?</item><item quantity="other">¿Borrar %1$d libros?</item></plurals>
+    <plurals name="server_deleted"><item quantity="one">%1$d libro borrado</item><item quantity="other">%1$d libros borrados</item></plurals>
+    <plurals name="server_delete_failed"><item quantity="one">No se ha podido borrar %1$d libro</item><item quantity="other">No se han podido borrar %1$d libros</item></plurals>
+    <plurals name="connected_now"><item quantity="one">%1$d conectado ahora</item><item quantity="other">%1$d conectados ahora</item></plurals>
+    <plurals name="active_lately"><item quantity="one">%1$d activo en los últimos minutos</item><item quantity="other">%1$d activos en los últimos minutos</item></plurals>
+    <plurals name="positions"><item quantity="one">%1$d posición</item><item quantity="other">%1$d posiciones</item></plurals>
+    <plurals name="groups"><item quantity="one">%1$d grupo</item><item quantity="other">%1$d grupos</item></plurals>
+    <plurals name="leftovers_unreadable"><item quantity="one">No se ha podido leer %1$d libro, así que no se limpian sus datos.</item><item quantity="other">No se han podido leer %1$d libros, así que no se limpian sus datos.</item></plurals>
+    <plurals name="stats_average"><item quantity="one">%1$s al día en %2$d día de lectura</item><item quantity="other">%1$s al día en %2$d días de lectura</item></plurals>
+    <plurals name="watching_on"><item quantity="one">Al momento, con un repaso cada minuto</item><item quantity="other">Al momento, con un repaso cada %1$d minutos</item></plurals>
+    <string name="error_answer">No se ha entendido la respuesta del servidor. Comprueba la dirección y que la app y el servidor estén actualizados.</string>
 </resources>

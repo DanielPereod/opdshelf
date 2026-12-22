@@ -25,13 +25,10 @@ class LayoutTest {
     }
 
     @Test
-    fun placeholdersAreEvenAndSayWhatTheCaptionDoesNot() {
-        assertEquals(3, placeholderText(150f, large = false).titleLines)
-        assertEquals(4, placeholderText(150f, large = true).titleLines)
-        assertNull(placeholderText(50f, large = false).titleSp)
-        assertEquals("Viktor Frankl", placeholderLine("El hombre en busca de sentido", listOf("Viktor Frankl")))
-        assertEquals("EH", placeholderLine("El hombre en busca de sentido", emptyList()))
-        assertEquals("?", placeholderLine("", emptyList()))
+    fun aBookWithoutCoverHasTheWebPanelsColour() {
+        assertEquals(88, placeholderHue("Rimas"))
+        assertEquals(262, placeholderHue("Cien años de soledad"))
+        assertEquals(0, placeholderHue(""))
     }
 
     @Test

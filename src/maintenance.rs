@@ -5,7 +5,7 @@
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::Form;
+use axum::{Form, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -13,7 +13,7 @@ use std::path::Path;
 
 use crate::library::{format_size, Book};
 use crate::paths;
-use crate::web::AppState;
+use crate::web::{api_error, AppState};
 
 /// Why the books of a group look like the same book.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -325,10 +325,7 @@ pub struct DismissForm {
 }
 
 /// Remembers that the books of a group are not duplicates.
-pub async fn dismiss(State(state): State<AppState>, Form(form): Form<DismissForm>) -> Response {
-    if !state.auth.check_csrf(&form.csrf) {
-        return (StatusCode::FORBIDDEN, "Invalid CSRF token").into_response();
-    }
+async fn dismiss_group(state: &AppState, key: &str) -> std::io::Result<()> {
     let dir = state.library.store().dir().to_path_buf();
     // Every book's id is needed to know which groups there are
     state.documents.index(&state.library).await;
@@ -341,20 +338,32 @@ pub async fn dismiss(State(state): State<AppState>, Form(form): Form<DismissForm
         .collect();
     let _one_at_a_time = DISMISSED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut keys = dismissed(&dir);
-    if form.key.len() < 100_000 {
+    if key.len() < 100_000 {
         // The key lists the paths one per line, and browsers send the line
         // breaks of a form field as CRLF
-        keys.insert(form.key.replace("\r\n", "\n"));
+        keys.insert(key.replace("\r\n", "\n"));
     }
     // Forget groups that no longer exist, so the file does not grow forever. Not while a book's
     // id could not be read: its group is missing from the list for that reason only
     if complete {
         keys.retain(|k| current.contains(k));
     }
-    match save_dismissed(&dir, &keys) {
+    save_dismissed(&dir, &keys)
+}
+
+pub async fn dismiss(State(state): State<AppState>, Form(form): Form<DismissForm>) -> Response {
+    if !state.auth.check_csrf(&form.csrf) {
+        return (StatusCode::FORBIDDEN, "Invalid CSRF token").into_response();
+    }
+    match dismiss_group(&state, &form.key).await {
         Ok(()) => redirect(Some("Marked as not duplicates"), None),
         Err(err) => redirect(None, Some(&format!("Cannot save: {err}"))),
     }
+}
+
+fn show_dismissed(state: &AppState) {
+    let _one_at_a_time = DISMISSED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = std::fs::remove_file(dismissed_file(state.library.store().dir()));
 }
 
 /// Shows dismissed groups again.
@@ -362,8 +371,7 @@ pub async fn undismiss(State(state): State<AppState>, Form(form): Form<CsrfForm>
     if !state.auth.check_csrf(&form.csrf) {
         return (StatusCode::FORBIDDEN, "Invalid CSRF token").into_response();
     }
-    let _one_at_a_time = DISMISSED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = std::fs::remove_file(dismissed_file(state.library.store().dir()));
+    show_dismissed(&state);
     redirect(None, None)
 }
 
@@ -379,38 +387,102 @@ pub struct CleanForm {
     what: String,
 }
 
+/// Why nothing was cleaned.
+enum CleanError {
+    Unknown,
+    EmptyLibrary,
+    Io(std::io::Error),
+}
+
+/// Removes the saved data of books that are gone: one of the parts, or `all`.
+/// Answers how many entries.
+async fn clean_part(state: &AppState, what: &str) -> Result<usize, CleanError> {
+    const ALL: &[&str] = &["metadata", "covers", "progress", "highlights", "bookmarks", "marks"];
+    let parts: Vec<&str> = match what {
+        "all" => ALL.to_vec(),
+        what if ALL.contains(&what) => vec![what],
+        _ => return Err(CleanError::Unknown),
+    };
+    if state.library.snapshot().await.books.is_empty() {
+        return Err(CleanError::EmptyLibrary);
+    }
+    let found = orphans(state, &parts).await.map_err(CleanError::Io)?;
+    let removed: usize = [
+        ("metadata", found.metadata),
+        ("covers", found.covers),
+        ("progress", found.progress),
+        ("highlights", found.highlights),
+        ("bookmarks", found.bookmarks),
+        ("marks", found.marks),
+    ]
+    .iter()
+    .filter(|(what, _)| parts.contains(what))
+    .map(|(_, count)| count)
+    .sum();
+    tracing::info!("cleaned {removed} entries of books no longer in the library ({parts:?})");
+    Ok(removed)
+}
+
 pub async fn clean(State(state): State<AppState>, Form(form): Form<CleanForm>) -> Response {
     if !state.auth.check_csrf(&form.csrf) {
         return (StatusCode::FORBIDDEN, "Invalid CSRF token").into_response();
     }
-    const ALL: &[&str] = &["metadata", "covers", "progress", "highlights", "bookmarks", "marks"];
-    let parts: Vec<&str> = match form.what.as_str() {
-        "all" => ALL.to_vec(),
-        what if ALL.contains(&what) => vec![what],
-        _ => return redirect(None, Some("Nothing to clean")),
-    };
-    if state.library.snapshot().await.books.is_empty() {
-        return redirect(None, Some("The library is empty: nothing was cleaned"));
+    match clean_part(&state, &form.what).await {
+        Ok(removed) => redirect(Some(&format!("Removed {removed} entries")), None),
+        Err(CleanError::Unknown) => redirect(None, Some("Nothing to clean")),
+        Err(CleanError::EmptyLibrary) => redirect(None, Some("The library is empty: nothing was cleaned")),
+        Err(CleanError::Io(err)) => redirect(None, Some(&format!("Cannot clean: {err}"))),
     }
-    match orphans(&state, &parts).await {
-        Ok(found) => {
-            let removed: usize = [
-                ("metadata", found.metadata),
-                ("covers", found.covers),
-                ("progress", found.progress),
-                ("highlights", found.highlights),
-                ("bookmarks", found.bookmarks),
-                ("marks", found.marks),
-            ]
-            .iter()
-            .filter(|(what, _)| parts.contains(what))
-            .map(|(_, count)| count)
-            .sum();
-            tracing::info!("cleaned {removed} entries of books no longer in the library ({parts:?})");
-            redirect(Some(&format!("Removed {removed} entries")), None)
+}
+
+// ---------------------------------------------------------------------------
+// The same for the apps, in JSON. A book of a group is deleted with
+// `/api/books/delete`.
+
+fn io_error(err: std::io::Error) -> Response {
+    api_error(StatusCode::INTERNAL_SERVER_ERROR, "io", &err.to_string())
+}
+
+pub async fn api_get(State(state): State<AppState>) -> Response {
+    match tab_data(&state).await {
+        Ok(data) => Json(data).into_response(),
+        Err(err) => io_error(err),
+    }
+}
+
+/// What to change, by `action`: `dismiss` a group by its `key`, `undismiss`
+/// them all, or `clean` a part (`what`) of the data of books that are gone.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum Change {
+    Dismiss { key: String },
+    Undismiss,
+    Clean { what: String },
+}
+
+/// Makes the change and answers how things are afterwards, as [`api_get`].
+pub async fn api_change(State(state): State<AppState>, Json(change): Json<Change>) -> Response {
+    match change {
+        Change::Dismiss { key } => {
+            if let Err(err) = dismiss_group(&state, &key).await {
+                return io_error(err);
+            }
         }
-        Err(err) => redirect(None, Some(&format!("Cannot clean: {err}"))),
+        Change::Undismiss => show_dismissed(&state),
+        Change::Clean { what } => match clean_part(&state, &what).await {
+            Ok(_) => {}
+            Err(CleanError::Unknown) => return api_error(StatusCode::BAD_REQUEST, "invalid", "Nothing to clean"),
+            Err(CleanError::EmptyLibrary) => {
+                return api_error(
+                    StatusCode::CONFLICT,
+                    "empty_library",
+                    "The library is empty: nothing was cleaned",
+                )
+            }
+            Err(CleanError::Io(err)) => return io_error(err),
+        },
     }
+    api_get(State(state)).await
 }
 
 #[cfg(test)]

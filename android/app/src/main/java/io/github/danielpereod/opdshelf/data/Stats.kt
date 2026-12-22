@@ -16,6 +16,9 @@ data class ReadingStats(
     @SerialName("top_books") val topBooks: List<TopBook> = emptyList(),
     /** Books finished in each of the last 12 months, oldest first. */
     val finished: List<MonthStats> = emptyList(),
+    /** The bars and totals of the range asked for; null from servers older than ranges. */
+    val chart: StatsChart? = null,
+    val period: StatsPeriod? = null,
 ) {
     /** Nothing read on any device yet. */
     val isEmpty: Boolean get() = totalSeconds <= 0 && finished.all { it.count == 0 }
@@ -40,7 +43,33 @@ data class Streak(val current: Int = 0, val longest: Int = 0)
 data class DayStats(val date: String = "", val seconds: Long = 0)
 
 @Serializable
-data class TopBook(val document: String = "", val title: String? = null, val seconds: Long = 0)
+data class TopBook(
+    val document: String = "",
+    val title: String? = null,
+    val seconds: Long = 0,
+    /** Null when the file is no longer in the library. */
+    val path: String? = null,
+    val authors: String? = null,
+)
+
+/** Time read in each [unit] (`day`, `month` or `year`) of a range, oldest first. */
+@Serializable
+data class StatsChart(val unit: String = "day", val parts: List<StatsPart> = emptyList())
+
+/** [key] is YYYY-MM-DD, YYYY-MM or YYYY. */
+@Serializable
+data class StatsPart(val key: String = "", val seconds: Long = 0)
+
+@Serializable
+data class StatsPeriod(
+    val seconds: Long = 0,
+    val sessions: Int = 0,
+    @SerialName("reading_days") val readingDays: Int = 0,
+    val finished: Int = 0,
+)
+
+/** The ranges the statistics can be seen in, by the name the server gives them. */
+enum class StatsRange(val key: String) { Week("7d"), Month("30d"), Year("12m"), All("all") }
 
 /** [month] is YYYY-MM. */
 @Serializable
@@ -51,7 +80,7 @@ data class FinishedBook(val document: String = "", val title: String? = null, va
 
 /** The last statistics fetched, kept to show them offline; [fetchedAt] in milliseconds. */
 @Serializable
-data class CachedStats(val stats: ReadingStats, val fetchedAt: Long)
+data class CachedStats(val stats: ReadingStats, val fetchedAt: Long, val range: StatsRange = StatsRange.Month)
 
 /**
  * A day counts as a reading day (for the streak and the days read) from this

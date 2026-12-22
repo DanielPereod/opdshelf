@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +23,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -47,6 +55,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,9 +69,13 @@ import io.github.danielpereod.opdshelf.R
 import io.github.danielpereod.opdshelf.app
 import io.github.danielpereod.opdshelf.data.Annotation
 import io.github.danielpereod.opdshelf.data.LibraryHighlight
-import io.github.danielpereod.opdshelf.data.LocalBook
-import io.github.danielpereod.opdshelf.reader.ReaderActivity
+import io.github.danielpereod.opdshelf.data.folded
+import io.github.danielpereod.opdshelf.data.json
+import io.github.danielpereod.opdshelf.data.sortKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.readium.r2.shared.util.getOrElse
 
 private sealed interface HighlightsState {
     data object Loading : HighlightsState
@@ -90,24 +107,52 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
             val api = context.app.api
             state = runCatching {
                 HighlightsState.Ready(api.dailyReview(java.time.LocalDate.now().toString()), api.allHighlights())
-            }.getOrElse { HighlightsState.Failed(it.message ?: it.toString()) }
+            }.getOrElse { HighlightsState.Failed(context.describe(it)) }
         }
     }
-    LaunchedEffect(Unit) { load() }
+    // Again when a highlight or note arrives from any device
+    val changes by library.noteChanges.collectAsState()
+    LaunchedEffect(changes) { load() }
+    val catalog by library.catalog.collectAsState()
+    var byBook by rememberSaveable { mutableStateOf(false) }
 
     val open: (LibraryHighlight) -> Unit = { h ->
-        books.firstOrNull { it.document == h.document }?.let { local -> openAt(context, local, h) }
+        val local = books.firstOrNull { it.document == h.document }
+        if (local != null) openAt(context, local, h.id)
+        // Downloaded first when it is not here
+        else catalog.find("", h.document)?.let { book -> library.read(book) { openAt(context, it, h.id) } }
     }
     val share: (LibraryHighlight) -> Unit = { h ->
         val source = "“${h.text.trim()}”" + (h.title?.let { " — $it" } ?: "")
         val text = if (h.isNote) "${h.note.trim()}\n\n$source" else source + (if (h.hasNote) "\n\n${h.note.trim()}" else "")
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
-    val local = books.map { it.document }.toSet()
+    val reachable = remember(books, catalog.books) { (books.map { it.document } + catalog.books.mapNotNull { it.document }).toSet() }
+    val export: (String, String) -> Unit = { format, type ->
+        scope.launch {
+            try {
+                val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                val file = java.io.File(dir, "opdshelf-highlights." + if (format == "json") "json" else "md")
+                context.app.api.exportHighlights(format, file)
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        context.getString(R.string.export_highlights),
+                    ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                library.say(context.describe(e))
+            }
+        }
+    }
 
     Column(modifier.fillMaxSize().background(shelf.bg)) {
         val all = (state as? HighlightsState.Ready)?.all
         Header(stringResource(R.string.tab_highlights), count = all?.size?.takeIf { it > 0 }, actions = {
+            if (!all.isNullOrEmpty()) ExportMenu(export)
             IconButton(onClick = { load() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh), tint = shelf.fg) }
         })
         when (val s = state) {
@@ -119,7 +164,7 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
             is HighlightsState.Ready -> if (s.all.isEmpty()) {
                 EmptyState(stringResource(R.string.no_highlights_text), title = stringResource(R.string.no_highlights), icon = Icons.Outlined.EditNote)
             } else {
-                val q = query.trim().lowercase()
+                val q = folded(query.trim())
                 val filtered = s.all.filter { h ->
                     (book == null || h.document == book) && (color == null || (h.color == color && !h.isNote)) &&
                         when (show) {
@@ -128,7 +173,9 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
                             "with-note" -> !h.isNote && h.hasNote
                             else -> true
                         } &&
-                        (q.isEmpty() || "${h.text} ${h.note} ${h.chapter} ${h.title} ${h.authors}".lowercase().contains(q))
+                        (q.isEmpty() || folded("${h.text} ${h.note} ${h.chapter} ${h.title} ${h.authors}").contains(q))
+                }.let { list ->
+                    if (byBook) list.sortedWith(compareBy({ it.title == null }, { sortKey(it.title.orEmpty()) }, { it.document }, { it.percentage })) else list
                 }
                 val used = Annotation.COLORS.keys.filter { c -> s.all.any { it.color == c && !it.isNote } }
                 val lone = s.all.count { it.isNote }
@@ -144,7 +191,7 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
                             }
                         }
                         items(s.review, key = { "r" + it.id }) { h ->
-                            HighlightCard(h, h.document in local, open, share, column.padding(bottom = Space.s))
+                            HighlightCard(h, h.document in reachable, open, share, column.padding(bottom = Space.s))
                         }
                     }
                     item {
@@ -159,14 +206,14 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
                             )
                             Spacer(Modifier.height(Space.m))
                             SearchBox(query, { query = it; shown = PAGE }, stringResource(R.string.search_highlights), {}, Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(Space.s))
+                            Spacer(Modifier.height(Space.m))
+                            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                Segmented(listOf(stringResource(R.string.order_newest), stringResource(R.string.by_book)), if (byBook) 1 else 0) { byBook = it == 1; shown = PAGE }
+                                BookFilter(s.all, book) { book = it; shown = PAGE }
+                            }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                                 Pill(stringResource(R.string.all_highlights), show == null && color == null && book == null) {
                                     show = null; color = null; book = null; shown = PAGE
-                                }
-                                book?.let { doc ->
-                                    val title = s.all.firstOrNull { it.document == doc }?.title ?: stringResource(R.string.unknown_book)
-                                    Pill("$title  ✕", true) { book = null; shown = PAGE }
                                 }
                                 val pick = { what: String -> show = if (show == what) null else what; shown = PAGE }
                                 if (lone > 0 && marks > 0) {
@@ -190,9 +237,14 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
                             }
                         }
                     }
-                    items(filtered.take(shown), key = { it.document + "/" + it.id }) { h ->
+                    val page = filtered.take(shown)
+                    itemsIndexed(page, key = { _, it -> it.document + "/" + it.id }) { i, h ->
+                        if (byBook && h.document != page.getOrNull(i - 1)?.document) Text(
+                            h.title ?: stringResource(R.string.unknown_book), color = shelf.fg, fontSize = TextSize.bodySmall, fontWeight = FontWeight.Bold,
+                            modifier = column.padding(top = Space.m, bottom = Space.s).semantics { heading() },
+                        )
                         HighlightCard(
-                            h, h.document in local, open, share, column.padding(bottom = Space.s),
+                            h, h.document in reachable, open, share, column.padding(bottom = Space.s),
                             onBook = { book = h.document; shown = PAGE }.takeIf { book == null },
                         )
                     }
@@ -210,12 +262,43 @@ fun HighlightsScreen(library: LibraryViewModel, modifier: Modifier) {
 
 private const val PAGE = 100
 
-private fun openAt(context: android.content.Context, book: LocalBook, h: LibraryHighlight) {
-    context.startActivity(
-        Intent(context, ReaderActivity::class.java)
-            .putExtra(ReaderActivity.EXTRA_BOOK_ID, book.id)
-            .putExtra(ReaderActivity.EXTRA_ANNOTATION, h.id),
-    )
+/** The highlights as a file, to keep or to take to another app. */
+@Composable
+private fun ExportMenu(export: (String, String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.IosShare, stringResource(R.string.export_highlights), tint = shelf.fg) }
+        DropdownMenu(open, { open = false }, containerColor = shelf.pane) {
+            DropdownMenuItem({ Text(stringResource(R.string.export_markdown), color = shelf.fg) }, { open = false; export("markdown", "text/markdown") })
+            DropdownMenuItem({ Text(stringResource(R.string.export_json), color = shelf.fg) }, { open = false; export("json", "application/json") })
+        }
+    }
+}
+
+/** Only the highlights of one book. */
+@Composable
+private fun BookFilter(all: List<LibraryHighlight>, chosen: String?, onChoose: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val unknown = stringResource(R.string.unknown_book)
+    val titles = remember(all) { all.distinctBy { it.document }.map { it.document to (it.title ?: unknown) }.sortedBy { sortKey(it.second) } }
+    val everything = stringResource(R.string.all_books)
+    Box {
+        Row(
+            Modifier.heightIn(min = 48.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, shelf.lineStrong, RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) { open = true }.padding(start = Space.m, end = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                titles.firstOrNull { it.first == chosen }?.second ?: everything, color = shelf.fg, fontSize = TextSize.label,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Outlined.ArrowDropDown, null, tint = shelf.muted)
+        }
+        DropdownMenu(open, { open = false }, containerColor = shelf.pane) {
+            DropdownMenuItem({ Text(everything, color = shelf.fg) }, { open = false; onChoose(null) })
+            titles.forEach { (document, title) -> DropdownMenuItem({ Text(title, color = shelf.fg) }, { open = false; onChoose(document) }) }
+        }
+    }
 }
 
 @Composable

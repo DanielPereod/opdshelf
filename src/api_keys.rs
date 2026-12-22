@@ -199,7 +199,9 @@ pub fn allowed(method: &Method, path: &str) -> bool {
         ["api", "annotations" | "books" | "highlights" | "progress" | "stats"] => true,
         ["api", "highlights", "review" | "export"] => true,
         ["api", "stats", "today"] => true,
-        ["api", "books", document] => named(document) && !matches!(*document, "move" | "rename" | "delete" | "rows"),
+        ["api", "books", document] => {
+            named(document) && !matches!(*document, "move" | "rename" | "delete" | "rows" | "edit" | "reset")
+        }
         // `/api/progress/events` too
         ["api", "annotations" | "progress", document] => named(document),
         ["api", "annotations", document, "export"] => named(document),
@@ -211,7 +213,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
 // The panel's forms (Settings › Apps and connections). They need a session, like
 // every page of the panel, and the CSRF token in `X-CSRF-Token`.
 
-fn csrf_ok(state: &AppState, headers: &HeaderMap) -> bool {
+pub(crate) fn csrf_ok(state: &AppState, headers: &HeaderMap) -> bool {
     let token = headers
         .get("x-csrf-token")
         .and_then(|v| v.to_str().ok())
@@ -219,7 +221,7 @@ fn csrf_ok(state: &AppState, headers: &HeaderMap) -> bool {
     state.auth.check_csrf(token)
 }
 
-fn bad_csrf() -> Response {
+pub(crate) fn bad_csrf() -> Response {
     api_error(StatusCode::FORBIDDEN, "csrf", "Invalid CSRF token")
 }
 
@@ -342,6 +344,10 @@ mod tests {
             "/api/books/rename",
             "/api/books/delete",
             "/api/books/rows",
+            "/api/books/edit",
+            "/api/books/reset",
+            "/api/server",
+            "/api/maintenance",
             "/api/books/x/y",
             "/api/stats/other",
             "/api/annotations/",

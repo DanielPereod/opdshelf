@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use std::collections::HashMap;
 use tower::ServiceExt;
 
-use opdshelf::{router, Config};
+use crate::{router, Config};
 
 const PAGE: &str = r#"<!DOCTYPE html><html lang="en"><head><title>Why we read slowly - The Paper</title>
 <meta property="og:site_name" content="The Paper"><meta name="author" content="Jo Writer"></head>
@@ -57,7 +57,7 @@ async fn site() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    format!("http://{addr}")
+    format!("http://article.test:{}", addr.port())
 }
 
 struct TestApp {
@@ -188,4 +188,51 @@ async fn what_is_not_an_article_is_refused_with_a_reason() {
         (StatusCode::BAD_GATEWAY, Some("fetch"))
     );
     assert!(!app.dir.path().join("books/Articles").exists());
+}
+
+#[tokio::test]
+async fn local_pages_are_refused_before_connecting() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let application = TestApp::new();
+    for host in ["127.0.0.1", "localhost", "[::ffff:127.0.0.1]"] {
+        let address = format!("http://{host}:{port}/article");
+        tokio::select! {
+            connection = listener.accept() => panic!("Unexpected connection from {:?}", connection?.1),
+            result = application.import(&address) => {
+                assert_eq!(result.0, StatusCode::BAD_GATEWAY);
+                assert_eq!(result.1["code"], "fetch");
+            }
+        }
+    }
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn redirects_and_pictures_follow_the_same_destination_policy() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let local_page = format!("http://{}/article", listener.local_addr()?);
+    let redirect = axum::response::Redirect::temporary(&local_page);
+    let website = Router::new().route("/", get(move || async move { redirect }));
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = format!("http://article.test:{}/", server.local_addr()?.port());
+    tokio::spawn(async move { axum::serve(server, website).await });
+    let application = TestApp::new();
+    let client = super::client()?;
+    let pictures = [reqwest::Url::parse(&local_page)?, reqwest::Url::parse(&address)?];
+    tokio::select! {
+        connection = listener.accept() => panic!("Unexpected connection from {:?}", connection?.1),
+        () = async {
+            assert_eq!(application.import(&address).await.0, StatusCode::BAD_GATEWAY);
+            let downloaded = super::download_pictures(&client, &pictures).await;
+            assert_eq!(downloaded.len(), 2);
+            assert!(downloaded.iter().all(Option::is_none));
+        } => {}
+    }
+    Ok(())
 }

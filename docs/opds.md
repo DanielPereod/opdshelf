@@ -41,5 +41,5 @@ CBZ, CBR and CB7 entries carry an [OPDS-PSE](https://github.com/anansi-project/o
 | `/admin` | Web panel |
 | `/read/<path>` | Read a book in the browser |
 | `/download/<path>` | Download the original file |
-| `POST /api/articles` | Save the article at a web address: `{"url": "https://…"}` (a text with the address in it works too). Answers `{"path", "title", "existing"}`; a page saved before is not saved twice |
+| `POST /api/articles` | Send `{"url": "https://…"}` to save a public HTTP or HTTPS page. The text may include the address. Redirects, pictures and covers must also use public addresses. Unavailable pictures are omitted. Returns `{"path", "title", "existing"}` without duplicating saved pages. |
 | `/healthz` | Health check (used by the Docker image) |

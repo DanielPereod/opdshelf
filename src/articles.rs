@@ -4,6 +4,10 @@
 //! reader, the OPDS catalog, KOReader and the apps open it like any other book, and
 //! reading positions and highlights sync the same way.
 
+mod destination;
+#[cfg(test)]
+mod import_tests;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -130,24 +134,54 @@ fn decode(bytes: &[u8], content_type: Option<&str>) -> String {
     encoding.decode(bytes).0.into_owned()
 }
 
-fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+fn client() -> Result<reqwest::Client, reqwest::Error> {
+    let builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .build()
-        .unwrap_or_default()
+        .no_proxy()
+        .dns_resolver(std::sync::Arc::new(destination::PublicResolver))
+        .redirect(reqwest::redirect::Policy::none());
+    #[cfg(test)]
+    let builder = builder.resolve("article.test", ([127, 0, 0, 1], 0).into());
+    builder.build()
 }
 
-/// Downloads `url`, up to `limit` bytes, with its content type and the address it ended at.
+/// Reparse and check the URL actually sent at every hop, including relative redirects.
+async fn request(client: &reqwest::Client, mut url: Url) -> Result<reqwest::Response, String> {
+    const MAX_REDIRECTS: usize = 10;
+    for _ in 0..=MAX_REDIRECTS {
+        if !destination::allowed(&url) {
+            return Err("Destination unavailable".into());
+        }
+        let response = client
+            .get(url.clone())
+            .header(reqwest::header::ACCEPT_LANGUAGE, "*")
+            .send()
+            .await
+            .map_err(|error| error.without_url().to_string())?;
+        if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or("Missing redirect location")?;
+        url = url.join(location).map_err(|error| error.to_string())?;
+    }
+    Err("Too many redirects".into())
+}
+
+/// The timeout covers DNS, all redirects and the response body together.
 async fn fetch(client: &reqwest::Client, url: &Url, limit: usize) -> Result<(Url, Option<String>, Vec<u8>), String> {
-    let mut response = client
-        .get(url.clone())
-        .header(reqwest::header::ACCEPT_LANGUAGE, "*")
-        .send()
+    tokio::time::timeout(Duration::from_secs(30), download(client, url, limit))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?
+}
+
+/// Downloads up to `limit` bytes, with the content type and final address.
+async fn download(client: &reqwest::Client, url: &Url, limit: usize) -> Result<(Url, Option<String>, Vec<u8>), String> {
+    let mut response = request(client, url.clone()).await?;
     if !response.status().is_success() {
         return Err(format!("status {}", response.status()));
     }
@@ -161,7 +195,11 @@ async fn fetch(client: &reqwest::Client, url: &Url, limit: usize) -> Result<(Url
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| error.without_url().to_string())?
+    {
         body.extend_from_slice(&chunk);
         if body.len() > limit {
             return Err("too large".into());
@@ -567,7 +605,7 @@ async fn download_pictures(client: &reqwest::Client, urls: &[Url]) -> Vec<Option
         .map(|url| async move {
             let (_, _, bytes) = fetch(client, &url, MAX_IMAGE)
                 .await
-                .map_err(|err| tracing::debug!("picture {url}: {err}"))
+                .map_err(|err| tracing::debug!("cannot download picture: {err}"))
                 .ok()?;
             tokio::task::spawn_blocking(move || prepare_picture(&bytes))
                 .await
@@ -805,9 +843,9 @@ pub async fn import(state: &AppState, address: &str) -> Result<Saved, ImportErro
         return Ok(saved);
     }
 
-    let client = client();
+    let client = client().map_err(|_| ImportError::Fetch)?;
     let (final_url, content_type, bytes) = fetch(&client, &url, MAX_PAGE).await.map_err(|err| {
-        tracing::info!("cannot download {url}: {err}");
+        tracing::info!("cannot download article: {err}");
         ImportError::Fetch
     })?;
     let is_html = content_type.as_deref().is_none_or(|t| {

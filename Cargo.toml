@@ -34,6 +34,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["compression-gzip", "fs", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
 walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

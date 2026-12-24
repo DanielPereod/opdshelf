@@ -182,3 +182,236 @@ async fn an_empty_library_is_not_cleaned() {
         (StatusCode::CONFLICT, &json!("empty_library"))
     );
 }
+
+#[tokio::test]
+async fn bulk_edit_partial_merge_tags_sequence_restore_and_missing_paths() {
+    let (app, dir) = app(&[
+        ("a.txt", "first book"),
+        ("b.txt", "second book"),
+        ("c.txt", "third book"),
+    ]);
+    let token = token(&app).await;
+
+    // Seed book a with a custom title, subjects, publisher, and cover
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 6)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let (status, _) = edit(
+        &app,
+        &token,
+        &[
+            ("path", "a.txt"),
+            ("title", "Custom A"),
+            ("publisher", "Keep Pub"),
+            ("subjects", "Fantasy, Classic"),
+        ],
+        Some(png.get_ref()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Seed book b with different subjects
+    let (status, _) = edit(&app, &token, &[("path", "b.txt"), ("subjects", "Mystery, Typo")], None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Trigger document id relinking via /api/books so document IDs are present
+    let (status, _) = get(&app, "/api/books").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Validation errors
+    let (status, err) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["a.txt"],
+            "language": { "mode": "set", "value": "not-a-lang-code-way-too-long" }
+        }),
+    )
+    .await;
+    assert_eq!(
+        (status, &err["code"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_field"))
+    );
+
+    let (status, err) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["a.txt"],
+            "date": { "mode": "set", "value": "2024/01/01" }
+        }),
+    )
+    .await;
+    assert_eq!(
+        (status, &err["code"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_field"))
+    );
+
+    // Bulk edit: set authors, series + sequential numbering, language, add tag, plus one missing path
+    let (status, res) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["b.txt", "missing.txt", "a.txt", "c.txt"],
+            "authors": { "mode": "set", "value": "Author One; Author Two" },
+            "series": { "mode": "set", "value": "Saga" },
+            "series_index_start": "1",
+            "language": { "mode": "set", "value": "en-GB" },
+            "date": { "mode": "set", "value": "2024-05" },
+            "subjects": { "mode": "add", "value": "Sci-Fi, fantasy" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["updated"], json!(["b.txt", "a.txt", "c.txt"]));
+    assert_eq!(res["failed"], json!(["missing.txt: not found"]));
+
+    // Verify book a preserved custom title, publisher, and cover while gaining bulk edits
+    let (_, a_form) = get(&app, "/api/books/edit?path=a.txt").await;
+    assert_eq!(a_form["fields"]["title"], "Custom A");
+    assert_eq!(a_form["fields"]["publisher"], "Keep Pub");
+    assert_eq!(a_form["fields"]["authors"], "Author One; Author Two");
+    assert_eq!(a_form["fields"]["series"], "Saga");
+    assert_eq!(a_form["fields"]["seriesIndex"], "2");
+    assert_eq!(a_form["fields"]["language"], "en-GB");
+    assert_eq!(a_form["fields"]["date"], "2024-05");
+    assert_eq!(a_form["fields"]["subjects"], "Fantasy, Classic, Sci-Fi");
+    assert!(a_form["cover_url"].as_str().is_some());
+
+    // Verify book b got series_index 1 and kept Mystery + Typo + added Sci-Fi + fantasy
+    let (_, b_form) = get(&app, "/api/books/edit?path=b.txt").await;
+    assert_eq!(b_form["fields"]["seriesIndex"], "1");
+    assert_eq!(b_form["fields"]["subjects"], "Mystery, Typo, Sci-Fi, fantasy");
+
+    // Verify book c got series_index 3
+    let (_, c_form) = get(&app, "/api/books/edit?path=c.txt").await;
+    assert_eq!(c_form["fields"]["seriesIndex"], "3");
+
+    // Remove a tag across a and b without wiping unrelated subjects
+    let (status, _) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["a.txt", "b.txt"],
+            "subjects": { "mode": "remove", "value": "typo, SCI-FI" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, a_form) = get(&app, "/api/books/edit?path=a.txt").await;
+    let (_, b_form) = get(&app, "/api/books/edit?path=b.txt").await;
+    assert_eq!(a_form["fields"]["subjects"], "Fantasy, Classic");
+    assert_eq!(b_form["fields"]["subjects"], "Mystery, fantasy");
+
+    // Replace subjects and clear series on c
+    let (status, _) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["c.txt"],
+            "series": { "mode": "clear" },
+            "subjects": { "mode": "replace", "value": "Essays, History" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, c_form) = get(&app, "/api/books/edit?path=c.txt").await;
+    assert_eq!(c_form["fields"]["series"], Value::Null);
+    assert_eq!(c_form["fields"]["seriesIndex"], Value::Null);
+    assert_eq!(c_form["fields"]["subjects"], "Essays, History");
+
+    // Bulk restore a and b
+    let (status, res) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": ["a.txt", "b.txt"],
+            "restore": true
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["updated"], json!(["a.txt", "b.txt"]));
+    let (_, a_form) = get(&app, "/api/books/edit?path=a.txt").await;
+    assert_eq!(a_form["edited"], false);
+    assert_eq!(a_form["fields"]["title"], "a");
+    assert!(dir.path().join("data/metadata.json").exists());
+}
+
+#[tokio::test]
+async fn bulk_edit_50_books_and_read_only_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books).unwrap();
+    let mut paths = Vec::new();
+    for i in 0..50 {
+        let name = format!("book-{i:02}.txt");
+        std::fs::write(books.join(&name), format!("content {i}")).unwrap();
+        paths.push(name);
+    }
+
+    let env: HashMap<&str, String> = [
+        ("BOOKS_DIR", books.to_string_lossy().into_owned()),
+        ("DATA_DIR", dir.path().join("data").to_string_lossy().into_owned()),
+        ("WATCH", "false".into()),
+    ]
+    .into();
+    let app = router(Config::from_lookup(|k| env.get(k).cloned()));
+
+    let (status, res) = post(
+        &app,
+        "/api/books/bulk-edit",
+        json!({
+            "paths": paths,
+            "series": { "mode": "set", "value": "Big Series" },
+            "series_index_start": "1",
+            "language": { "mode": "set", "value": "es" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["updated"].as_array().unwrap().len(), 50);
+    assert_eq!(res["failed"], json!([]));
+
+    let saved: Value = serde_json::from_slice(&std::fs::read(dir.path().join("data/metadata.json")).unwrap()).unwrap();
+    assert_eq!(saved.as_object().unwrap().len(), 50);
+    assert_eq!(saved["book-00.txt"]["series"], "Big Series");
+    assert_eq!(saved["book-00.txt"]["series_index"], "1");
+    assert_eq!(saved["book-49.txt"]["series_index"], "50");
+
+    // A genuinely read-only BOOKS_DIR (not even root can create files in /proc)
+    // must refuse bulk move with 403 read_only while allowing bulk-edit through.
+    #[cfg(target_os = "linux")]
+    {
+        let ro_data = tempfile::tempdir().unwrap();
+        let ro_env: HashMap<&str, String> = [
+            ("BOOKS_DIR", "/proc/self/fdinfo".to_string()),
+            ("DATA_DIR", ro_data.path().to_string_lossy().into_owned()),
+            ("WATCH", "false".into()),
+        ]
+        .into();
+        let ro_app = router(Config::from_lookup(|k| ro_env.get(k).cloned()));
+
+        let (move_status, move_body) = post(
+            &ro_app,
+            "/api/books/move",
+            json!({ "paths": ["book-00.txt"], "folder": "" }),
+        )
+        .await;
+        assert_eq!(move_status, StatusCode::FORBIDDEN);
+        assert_eq!(move_body["code"], "read_only");
+
+        let (edit_status, edit_body) = post(
+            &ro_app,
+            "/api/books/bulk-edit",
+            json!({
+                "paths": ["missing.txt"],
+                "language": { "mode": "set", "value": "es" }
+            }),
+        )
+        .await;
+        assert_eq!(edit_status, StatusCode::BAD_REQUEST, "{edit_body}");
+        assert_eq!(edit_body["failed"], json!(["missing.txt: not found"]));
+    }
+}

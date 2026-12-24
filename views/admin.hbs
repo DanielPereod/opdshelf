@@ -175,6 +175,7 @@
     <form class="bulk" id="bulkForm" action="/admin/bulk" method="post" hidden>
       <input type="hidden" name="csrf" value="{{csrf}}">
       <strong id="bulkCount"></strong>
+      <button type="button" class="btn" id="bulkEdit" title="{{t "Edit metadata"}}" aria-label="{{t "Edit metadata"}}"><i class="fas fa-pen"></i><span class="lbl">{{t "Edit metadata"}}</span><span class="short">{{t "Edit"}}</span></button>
       <button type="button" class="btn" id="bulkMove" title="{{t "Move to folder"}}" aria-label="{{t "Move to folder"}}"><i class="far fa-folder-open"></i><span class="lbl">{{t "Move to folder"}}</span></button>
       <button type="button" class="btn" data-bulk-mark="read" title="{{t "Mark as read"}}"><i class="far fa-circle-check"></i><span class="lbl">{{t "Mark as read"}}</span><span class="short">{{t "Read (done)"}}</span></button>
       <button type="button" class="btn" data-bulk-mark="unread" title="{{t "Mark as unread"}}"><i class="far fa-circle"></i><span class="lbl">{{t "Mark as unread"}}</span><span class="short">{{t "Unread"}}</span></button>
@@ -398,6 +399,109 @@
     </label>
     <div class="dialog-actions">
       <button type="button" class="btn" data-close-dialog>{{t "Cancel"}}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bulkEditDialog" class="bulk-edit-dialog" aria-labelledby="bulkEditTitle">
+  <form class="dialog-body" id="bulkEditForm">
+    <h2 id="bulkEditTitle">{{t "Edit metadata"}}</h2>
+    <p id="bulkEditText"></p>
+    <div class="bulk-edit-fields">
+      <div class="bulk-field" data-bulk-field="authors">
+        <div class="bulk-field-head">
+          <label for="bulkAuthorsMode"><span>{{t "Authors"}} <em>{{t "separate with ;"}}</em></span></label>
+          <select id="bulkAuthorsMode" class="input" data-bulk-mode="authors">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="set">{{t "Set value"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkAuthorsVal" class="input" list="authorOptions" autocomplete="off"
+          aria-label="{{t "Authors"}}" hidden disabled>
+      </div>
+
+      <div class="bulk-field" data-bulk-field="series">
+        <div class="bulk-field-head">
+          <label for="bulkSeriesMode"><span>{{t "Series"}}</span></label>
+          <select id="bulkSeriesMode" class="input" data-bulk-mode="series">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="set">{{t "Set value"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkSeriesVal" class="input" list="seriesOptions" autocomplete="off"
+          aria-label="{{t "Series"}}" hidden disabled>
+        <div class="bulk-seq-row" id="bulkSeriesSeqRow" hidden>
+          <label class="check"><input type="checkbox" id="bulkSeriesSeq"> {{t "Number sequentially in list order"}}</label>
+          <label class="bulk-seq-start" id="bulkSeriesStartWrap" hidden>
+            <span>{{t "Start at"}}</span>
+            <input type="text" id="bulkSeriesStart" class="input" value="1" inputmode="decimal"
+              pattern="[0-9]+(\.[0-9]+)?" title="{{t "A number such as 1 or 1.5"}}" disabled>
+          </label>
+        </div>
+      </div>
+
+      <div class="bulk-field" data-bulk-field="publisher">
+        <div class="bulk-field-head">
+          <label for="bulkPublisherMode"><span>{{t "Publisher"}}</span></label>
+          <select id="bulkPublisherMode" class="input" data-bulk-mode="publisher">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="set">{{t "Set value"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkPublisherVal" class="input" aria-label="{{t "Publisher"}}" hidden disabled>
+      </div>
+
+      <div class="bulk-field" data-bulk-field="language">
+        <div class="bulk-field-head">
+          <label for="bulkLanguageMode"><span>{{t "Language"}}</span></label>
+          <select id="bulkLanguageMode" class="input" data-bulk-mode="language">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="set">{{t "Set value"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkLanguageVal" class="input" placeholder="es, en…" list="languageOptions"
+          autocomplete="off" pattern="[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*"
+          title="{{t "A language code such as es or en-GB"}}" aria-label="{{t "Language"}}" hidden disabled>
+      </div>
+
+      <div class="bulk-field" data-bulk-field="date">
+        <div class="bulk-field-head">
+          <label for="bulkDateMode"><span>{{t "Date"}}</span></label>
+          <select id="bulkDateMode" class="input" data-bulk-mode="date">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="set">{{t "Set value"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkDateVal" class="input" placeholder="{{t "YYYY-MM-DD"}}"
+          pattern="\d{4}(-\d{2}(-\d{2})?)?" inputmode="numeric"
+          title="{{t "A year, or a date as YYYY-MM-DD"}}" aria-label="{{t "Date"}}" hidden disabled>
+      </div>
+
+      <div class="bulk-field" data-bulk-field="subjects">
+        <div class="bulk-field-head">
+          <label for="bulkSubjectsMode"><span>{{t "Subjects"}} <em>{{t "separate with ,"}}</em></span></label>
+          <select id="bulkSubjectsMode" class="input" data-bulk-mode="subjects">
+            <option value="keep">{{t "Keep unchanged"}}</option>
+            <option value="add">{{t "Add tags"}}</option>
+            <option value="remove">{{t "Remove tags"}}</option>
+            <option value="replace">{{t "Replace tags"}}</option>
+            <option value="clear">{{t "Clear value"}}</option>
+          </select>
+        </div>
+        <input type="text" id="bulkSubjectsVal" class="input" aria-label="{{t "Subjects"}}" hidden disabled>
+      </div>
+    </div>
+    <p class="muted small-note">{{t "Saved by OPDShelf. The book file is not modified."}}</p>
+    <p class="error-text" id="bulkEditError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-quiet left" id="bulkRestoreBtn"><i class="fas fa-rotate-left"></i>{{t "Restore"}}</button>
+      <button type="button" class="btn" data-close-dialog>{{t "Cancel"}}</button>
+      <button type="submit" class="btn btn-primary" id="bulkEditSave" disabled>{{t "Save"}}</button>
     </div>
   </form>
 </dialog>
@@ -1167,6 +1271,7 @@
       else toggleRow(row._row);
     }, true);
     $('bulkClear').addEventListener('click', () => setSelecting(false));
+    $('bulkEdit').addEventListener('click', () => openBulkEdit(picked().map((r) => r.dataset.path)));
     $('bulkDelete').addEventListener('click', () => $('bulkDeleteDialog').showModal());
     $('bulkMove').addEventListener('click', () => openMove(picked().map((r) => r.dataset.path)));
     document.querySelectorAll('[data-bulk-mark]').forEach((b) => b.addEventListener('click', () => markSelection(b.dataset.bulkMark)));
@@ -1214,6 +1319,7 @@
         const paths = chosen.map((r) => r.dataset.path);
         const finished = chosen.filter((r) => isFinished(progress.get(r.dataset.path))).length;
         Menu.open([
+          { label: t('Edit metadata…'), icon: 'fas fa-pen', run: () => openBulkEdit(paths) },
           !readOnly && { label: t('Move to folder…'), icon: 'far fa-folder-open', run: () => openMove(paths) },
           finished < chosen.length && { label: t('Mark as read'), icon: 'far fa-circle-check', run: () => markSelection('read') },
           finished > 0 && { label: t('Mark as unread'), icon: 'far fa-circle', run: () => markSelection('unread') },
@@ -1331,7 +1437,11 @@
         toggleRow(row);
       } else if (key === 'Delete' || key === 'Backspace') { if (!refuseReadOnly()) deleteBooks(row); }
       else if (key === 'm') refuseReadOnly() || openMove(targets(row).map((r) => r.dataset.path), targets(row).length === 1 ? targets(row)[0].dataset.folder : undefined);
-      else if (key === 'e') openPanel('/admin/edit/' + encodePath(row.dataset.path), true);
+      else if (key === 'e') {
+        const chosen = picked();
+        if (chosen.length > 1) openBulkEdit(chosen.map((r) => r.dataset.path));
+        else openPanel('/admin/edit/' + encodePath(row.dataset.path), true);
+      }
       else if (key === 'r') {
         if (!row.dataset.readable) { showToast(t('This book cannot be read in the browser.')); return; }
         location.href = '/read/' + encodePath(row.dataset.path);
@@ -1357,6 +1467,12 @@
       if (currentPage() !== 'library' || !picked().length) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); setSelecting(false); }
       else if (e.key === 'm') { e.preventDefault(); refuseReadOnly() || openMove(picked().map((r) => r.dataset.path)); }
+      else if (e.key.toLowerCase() === 'e' && !e.shiftKey) {
+        e.preventDefault();
+        const chosen = picked();
+        if (chosen.length > 1) openBulkEdit(chosen.map((r) => r.dataset.path));
+        else openPanel('/admin/edit/' + encodePath(chosen[0].dataset.path), true);
+      }
       else if (e.key === 'Delete') { e.preventDefault(); refuseReadOnly() || $('bulkDeleteDialog').showModal(); }
     });
     function openShortcuts() {
@@ -2084,6 +2200,149 @@
       showToast(t('Deleted folder {folder}', { folder: path }));
     }
     if ($('deleteFolderBtn')) $('deleteFolderBtn').addEventListener('click', () => deleteFolder(currentFolder()));
+
+    // ------------------------------------------------------------ bulk metadata edit
+    let bulkEditPaths = [];
+    const BULK_FIELDS = [
+      { key: 'authors', mode: 'bulkAuthorsMode', input: 'bulkAuthorsVal' },
+      { key: 'series', mode: 'bulkSeriesMode', input: 'bulkSeriesVal' },
+      { key: 'publisher', mode: 'bulkPublisherMode', input: 'bulkPublisherVal' },
+      { key: 'language', mode: 'bulkLanguageMode', input: 'bulkLanguageVal' },
+      { key: 'date', mode: 'bulkDateMode', input: 'bulkDateVal' },
+      { key: 'subjects', mode: 'bulkSubjectsMode', input: 'bulkSubjectsVal' },
+    ];
+    function syncBulkEditControls() {
+      let anyChanged = false;
+      BULK_FIELDS.forEach(({ mode, input }) => {
+        const m = $(mode).value;
+        const needsValue = m === 'set' || m === 'add' || m === 'remove' || m === 'replace';
+        const el = $(input);
+        el.hidden = !needsValue;
+        el.disabled = !needsValue;
+        el.required = needsValue;
+        if (m !== 'keep') anyChanged = true;
+      });
+      const settingSeries = $('bulkSeriesMode').value === 'set';
+      $('bulkSeriesSeqRow').hidden = !settingSeries;
+      if (!settingSeries) $('bulkSeriesSeq').checked = false;
+      const seqOn = settingSeries && $('bulkSeriesSeq').checked;
+      $('bulkSeriesStartWrap').hidden = !seqOn;
+      $('bulkSeriesStart').disabled = !seqOn;
+      $('bulkSeriesStart').required = seqOn;
+      $('bulkEditSave').disabled = !anyChanged;
+    }
+    function openBulkEdit(paths) {
+      if (!paths.length) return;
+      bulkEditPaths = paths.slice();
+      const single = paths.length === 1 && byPath.get(paths[0]);
+      $('bulkEditText').textContent = single ? single.dataset.title : t('{n} books selected', { n: paths.length });
+      BULK_FIELDS.forEach(({ mode, input }) => {
+        $(mode).value = 'keep';
+        $(input).value = '';
+      });
+      $('bulkSeriesSeq').checked = false;
+      $('bulkSeriesStart').value = '1';
+      $('bulkEditError').hidden = true;
+      syncBulkEditControls();
+      closeMenu();
+      $('bulkEditDialog').showModal();
+    }
+    BULK_FIELDS.forEach(({ mode }) => $(mode).addEventListener('change', () => {
+      $('bulkEditError').hidden = true;
+      syncBulkEditControls();
+      const f = BULK_FIELDS.find((x) => x.mode === mode);
+      if (f && !$(f.input).hidden) $(f.input).focus();
+    }));
+    $('bulkSeriesSeq').addEventListener('change', () => {
+      syncBulkEditControls();
+      if ($('bulkSeriesSeq').checked) $('bulkSeriesStart').focus();
+    });
+    function updateBooks(data) {
+      let changed = 0;
+      data.forEach((d) => {
+        const row = byPath.get(d.path);
+        if (!row) return;
+        row.dataset = d;
+        if (row.el) row.el.remove();
+        row.el = null;
+        changed++;
+      });
+      if (!changed) return;
+      const scrollTop = $('books').scrollTop;
+      libraryCounts();
+      refresh(true);
+      $('books').scrollTop = scrollTop;
+    }
+    async function submitBulkEdit(payload, isRestore) {
+      const saveBtn = $('bulkEditSave');
+      const restoreBtn = $('bulkRestoreBtn');
+      const label = saveBtn.textContent;
+      saveBtn.disabled = true;
+      restoreBtn.disabled = true;
+      if (!isRestore) saveBtn.textContent = t('Saving…');
+      $('bulkEditError').hidden = true;
+      try {
+        const result = await api('/api/books/bulk-edit', payload);
+        $('bulkEditDialog').close();
+        const updated = result.updated || [];
+        if (updated.length) {
+          const refreshed = await api('/api/books/rows', { paths: updated });
+          setSelecting(false);
+          updateBooks(refreshed.books || []);
+          if (!insp.hidden && selectedPath && updated.includes(selectedPath) && !editDirty) {
+            openPanel(location.pathname + location.search, false);
+          }
+          const msg = isRestore
+            ? (updated.length === 1 ? t('Restored 1 book') : t('Restored {n} books', { n: updated.length }))
+            : (updated.length === 1 ? t('Updated 1 book') : t('Updated {n} books', { n: updated.length }));
+          showToast(msg);
+        }
+        if (result.failed && result.failed.length) {
+          showToast(t('Not updated: {reason}', { reason: result.failed.join('; ') }));
+        }
+      } catch (err) {
+        $('bulkEditError').textContent = err.message;
+        $('bulkEditError').hidden = false;
+      } finally {
+        saveBtn.textContent = label;
+        restoreBtn.disabled = false;
+        syncBulkEditControls();
+      }
+    }
+    $('bulkEditForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!bulkEditPaths.length) return;
+      if (!$('bulkEditForm').reportValidity()) return;
+      const payload = { paths: bulkEditPaths };
+      let any = false;
+      BULK_FIELDS.forEach(({ key, mode, input }) => {
+        const m = $(mode).value;
+        if (m === 'keep') return;
+        any = true;
+        payload[key] = m === 'clear' ? { mode: 'clear' } : { mode: m, value: $(input).value.trim() };
+      });
+      if (!any) {
+        $('bulkEditError').textContent = t('Choose at least one field to change');
+        $('bulkEditError').hidden = false;
+        return;
+      }
+      if ($('bulkSeriesMode').value === 'set' && $('bulkSeriesSeq').checked) {
+        payload.series_index_start = $('bulkSeriesStart').value.trim();
+      }
+      await submitBulkEdit(payload, false);
+    });
+    $('bulkRestoreBtn').addEventListener('click', async () => {
+      if (!bulkEditPaths.length) return;
+      const n = bulkEditPaths.length;
+      const ok = await confirmAction(
+        n === 1 ? t('Restore the details from the file?') : t('Restore the details from the files?'),
+        n === 1 ? t('Your changes to this book are discarded.') : t('Your changes to these {n} books are discarded.', { n }),
+        t('Restore'),
+        true,
+      );
+      if (!ok) return;
+      await submitBulkEdit({ paths: bulkEditPaths, restore: true }, true);
+    });
 
     // ------------------------------------------------------------ moving books
     // The move dialog lists every folder: one click moves the books, or the folder, there

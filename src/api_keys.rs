@@ -200,7 +200,11 @@ pub fn allowed(method: &Method, path: &str) -> bool {
         ["api", "highlights", "review" | "export"] => true,
         ["api", "stats", "today"] => true,
         ["api", "books", document] => {
-            named(document) && !matches!(*document, "move" | "rename" | "delete" | "rows" | "edit" | "reset")
+            named(document)
+                && !matches!(
+                    *document,
+                    "move" | "rename" | "delete" | "rows" | "edit" | "reset" | "bulk-edit"
+                )
         }
         // `/api/progress/events` too
         ["api", "annotations" | "progress", document] => named(document),
@@ -329,6 +333,7 @@ mod tests {
         assert!(!allowed(&Method::POST, "/api/progress"));
         assert!(!allowed(&Method::POST, "/api/books/move"));
         assert!(!allowed(&Method::POST, "/api/books/delete"));
+        assert!(!allowed(&Method::POST, "/api/books/bulk-edit"));
         assert!(!allowed(&Method::DELETE, "/api/devices/x"));
         for path in [
             "/admin",
@@ -346,6 +351,7 @@ mod tests {
             "/api/books/rows",
             "/api/books/edit",
             "/api/books/reset",
+            "/api/books/bulk-edit",
             "/api/server",
             "/api/maintenance",
             "/api/books/x/y",

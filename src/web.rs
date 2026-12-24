@@ -134,6 +134,7 @@ pub fn router(config: Config) -> Router {
         .route("/api/books/move", post(api_move_books))
         .route("/api/books/rename", post(api_rename_book))
         .route("/api/books/delete", post(api_delete_books))
+        .route("/api/books/bulk-edit", post(edit::api_bulk_edit))
         .route("/api/books/rows", post(api_book_rows))
         .route(
             "/api/books/edit",

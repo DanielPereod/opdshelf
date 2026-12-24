@@ -135,6 +135,50 @@ impl Store {
         }
     }
 
+    /// Applies a batch of metadata override updates (`Some` to set, `None` to remove)
+    /// and writes `DATA_DIR/metadata.json` once atomically.
+    pub fn update_batch(&self, updates: Vec<(String, Option<MetaOverride>)>) -> std::io::Result<()> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let old_covers = {
+            let mut map = self.overrides.lock().unwrap();
+            let mut old_covers = Vec::new();
+            let mut changed = false;
+            for (rel, value) in updates {
+                match value {
+                    Some(new_val) => {
+                        let old = map.insert(rel, new_val.clone());
+                        if old.as_ref() != Some(&new_val) {
+                            changed = true;
+                        }
+                        if let Some(cover) = old.and_then(|o| o.cover) {
+                            if Some(&cover) != new_val.cover.as_ref() {
+                                old_covers.push(cover);
+                            }
+                        }
+                    }
+                    None => {
+                        if let Some(old) = map.remove(&rel) {
+                            changed = true;
+                            if let Some(cover) = old.cover {
+                                old_covers.push(cover);
+                            }
+                        }
+                    }
+                }
+            }
+            if changed {
+                Self::write_map(&self.dir, &map)?;
+            }
+            old_covers
+        };
+        for cover in old_covers {
+            self.remove_cover_file(Some(cover));
+        }
+        Ok(())
+    }
+
     /// Moves the edits of a book, or with a folder those of every book in it,
     /// to the new path. Covers are kept by file name, so they follow too.
     pub fn rename(&self, from: &str, to: &str) -> std::io::Result<()> {
@@ -283,8 +327,12 @@ impl Store {
         // Kept locked until the file is written: two saves at once could
         // otherwise mix their files, or leave the older one on disk
         let overrides = self.overrides.lock().unwrap();
-        let json = serde_json::to_vec_pretty(&*overrides).map_err(std::io::Error::other)?;
-        write_atomic(&self.dir.join("metadata.json"), &json)
+        Self::write_map(&self.dir, &overrides)
+    }
+
+    fn write_map(dir: &Path, overrides: &HashMap<String, MetaOverride>) -> std::io::Result<()> {
+        let json = serde_json::to_vec_pretty(overrides).map_err(std::io::Error::other)?;
+        write_atomic(&dir.join("metadata.json"), &json)
     }
 }
 
@@ -395,5 +443,70 @@ mod tests {
         reopened.rename("x/b", "b").unwrap();
         reopened.remove("b/a.epub").unwrap();
         assert!(!dir.path().join("covers").join(cover).exists());
+    }
+
+    #[test]
+    fn update_batch_writes_atomically_and_cleans_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0];
+        let cover_keep = store.save_cover(&png).unwrap();
+        let cover_drop = store.save_cover(&png).unwrap();
+
+        store
+            .set(
+                "a.epub",
+                MetaOverride {
+                    series: Some("Old".into()),
+                    cover: Some(cover_keep.clone()),
+                    document: Some("doc-a".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store
+            .set(
+                "b.epub",
+                MetaOverride {
+                    series: Some("Old".into()),
+                    cover: Some(cover_drop.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        store
+            .update_batch(vec![
+                (
+                    "a.epub".into(),
+                    Some(MetaOverride {
+                        series: Some("New".into()),
+                        cover: Some(cover_keep.clone()),
+                        document: Some("doc-a".into()),
+                        ..Default::default()
+                    }),
+                ),
+                ("b.epub".into(), None),
+                (
+                    "c.epub".into(),
+                    Some(MetaOverride {
+                        language: Some("es".into()),
+                        ..Default::default()
+                    }),
+                ),
+            ])
+            .unwrap();
+
+        let reopened = Store::open(dir.path());
+        assert_eq!(reopened.get("a.epub").unwrap().series.as_deref(), Some("New"));
+        assert_eq!(
+            reopened.get("a.epub").unwrap().cover.as_deref(),
+            Some(cover_keep.as_str())
+        );
+        assert_eq!(reopened.get("a.epub").unwrap().document.as_deref(), Some("doc-a"));
+        assert_eq!(reopened.get("b.epub"), None);
+        assert_eq!(reopened.get("c.epub").unwrap().language.as_deref(), Some("es"));
+        assert!(dir.path().join("covers").join(&cover_keep).exists());
+        assert!(!dir.path().join("covers").join(&cover_drop).exists());
     }
 }

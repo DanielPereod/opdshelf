@@ -1393,6 +1393,72 @@ dialog::backdrop {
   gap: var(--sp-2);
 }
 
+.dialog-actions .left {
+  margin-right: auto;
+}
+
+.bulk-edit-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.bulk-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.bulk-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.bulk-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.bulk-field-head label {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.bulk-field-head label em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.bulk-field-head select.input {
+  width: auto;
+  min-width: 170px;
+}
+
+.bulk-seq-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding-top: var(--sp-1);
+}
+
+.bulk-seq-start {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.bulk-seq-start .input {
+  width: 84px;
+}
+
 .name-row {
   display: flex;
 }
@@ -3438,9 +3504,14 @@ a.top-book:hover {
   }
 
   .bulk #bulkDelete,
-  .bulk #bulkMove {
+  .bulk #bulkMove,
+  .bulk #bulkEdit {
     width: var(--control);
     padding: 0;
+  }
+
+  .bulk #bulkEdit .short {
+    display: none !important;
   }
 
   .bulk [data-bulk-mark] {
@@ -3449,7 +3520,8 @@ a.top-book:hover {
 
   .bulk [data-bulk-mark],
   .bulk #bulkDelete,
-  .bulk #bulkMove {
+  .bulk #bulkMove,
+  .bulk #bulkEdit {
     order: 2;
   }
 

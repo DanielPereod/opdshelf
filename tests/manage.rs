@@ -351,13 +351,6 @@ async fn bulk_edit_50_books_and_read_only_library() {
         paths.push(name);
     }
 
-    // Make books directory read-only while DATA_DIR remains writable
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o555)).unwrap();
-    }
-
     let env: HashMap<&str, String> = [
         ("BOOKS_DIR", books.to_string_lossy().into_owned()),
         ("DATA_DIR", dir.path().join("data").to_string_lossy().into_owned()),
@@ -365,18 +358,6 @@ async fn bulk_edit_50_books_and_read_only_library() {
     ]
     .into();
     let app = router(Config::from_lookup(|k| env.get(k).cloned()));
-
-    // Bulk move must be refused in read-only mode, while bulk-edit succeeds
-    #[cfg(unix)]
-    {
-        let (move_status, _) = post(
-            &app,
-            "/api/books/move",
-            json!({ "paths": ["book-00.txt"], "folder": "" }),
-        )
-        .await;
-        assert_eq!(move_status, StatusCode::FORBIDDEN);
-    }
 
     let (status, res) = post(
         &app,
@@ -399,10 +380,38 @@ async fn bulk_edit_50_books_and_read_only_library() {
     assert_eq!(saved["book-00.txt"]["series_index"], "1");
     assert_eq!(saved["book-49.txt"]["series_index"], "50");
 
-    // Restore permissions so TempDir cleanup succeeds
-    #[cfg(unix)]
+    // A genuinely read-only BOOKS_DIR (not even root can create files in /proc)
+    // must refuse bulk move with 403 read_only while allowing bulk-edit through.
+    #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o755));
+        let ro_data = tempfile::tempdir().unwrap();
+        let ro_env: HashMap<&str, String> = [
+            ("BOOKS_DIR", "/proc/self/fdinfo".to_string()),
+            ("DATA_DIR", ro_data.path().to_string_lossy().into_owned()),
+            ("WATCH", "false".into()),
+        ]
+        .into();
+        let ro_app = router(Config::from_lookup(|k| ro_env.get(k).cloned()));
+
+        let (move_status, move_body) = post(
+            &ro_app,
+            "/api/books/move",
+            json!({ "paths": ["book-00.txt"], "folder": "" }),
+        )
+        .await;
+        assert_eq!(move_status, StatusCode::FORBIDDEN);
+        assert_eq!(move_body["code"], "read_only");
+
+        let (edit_status, edit_body) = post(
+            &ro_app,
+            "/api/books/bulk-edit",
+            json!({
+                "paths": ["missing.txt"],
+                "language": { "mode": "set", "value": "es" }
+            }),
+        )
+        .await;
+        assert_eq!(edit_status, StatusCode::BAD_REQUEST, "{edit_body}");
+        assert_eq!(edit_body["failed"], json!(["missing.txt: not found"]));
     }
 }

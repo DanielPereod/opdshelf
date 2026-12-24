@@ -163,6 +163,7 @@ pub fn router(config: Config) -> Router {
         .route("/admin/maintenance/undismiss", post(crate::maintenance::undismiss))
         .route("/admin/maintenance/clean", post(crate::maintenance::clean))
         .route("/admin/lookup", get(edit::lookup))
+        .route("/admin/lookup/search", get(edit::lookup_search))
         .route(
             "/api/keys",
             get(crate::api_keys::list_keys).post(crate::api_keys::create_key),

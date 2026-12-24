@@ -95,23 +95,24 @@
   <input type="hidden" name="cover_url" id="coverUrl" value="">
 
   <div class="insp-body">
-    <label class="field" for="isbn">
-      <span>ISBN <em>{{t "Fills the form from Open Library or Google Books"}}</em></span>
+    <label class="field lookup-field" for="lookupQuery">
+      <span>{{t "Look up online"}} <em>{{t "Fills the form from Open Library or Google Books"}}</em></span>
       <div class="lookup-row">
-        <input type="text" id="isbn" value="{{isbn}}" placeholder="978…" inputmode="numeric" class="input mono">
+        <input type="text" id="lookupQuery" value="{{lookupQuery}}" placeholder="{{t "ISBN, title or author…"}}" class="input" autocomplete="off">
         <button type="button" class="btn" id="lookupBtn"><i class="fas fa-magnifying-glass"></i>{{t "Look up"}}</button>
       </div>
     </label>
-    <div class="found" id="lookupResult" hidden>
-      <img id="lookupCover" alt="" hidden>
-      <div>
-        <small id="lookupSource"></small>
-        <strong id="lookupTitle"></strong>
-        <small id="lookupExtra"></small>
-        <div class="actions">
-          <button type="button" class="btn btn-primary" id="applyBtn">{{t "Fill in the form"}}</button>
-          <label class="check" id="applyCoverLabel"><input type="checkbox" id="applyCover" checked> {{t "Use this cover"}}</label>
-        </div>
+    <div class="lookup-picker" id="lookupResult" hidden>
+      <div class="lookup-head">
+        <small id="lookupCount"></small>
+        <button type="button" class="icon-btn" id="lookupClose" title="{{t "Close"}}" aria-label="{{t "Close"}}">
+          <i class="fas fa-xmark"></i>
+        </button>
+      </div>
+      <div class="lookup-list" id="lookupList" role="listbox" aria-label="{{t "Matches"}}"></div>
+      <div class="lookup-actions">
+        <button type="button" class="btn btn-primary" id="applyBtn">{{t "Fill in the form"}}</button>
+        <label class="check" id="applyCoverLabel"><input type="checkbox" id="applyCover" checked> {{t "Use this cover"}}</label>
       </div>
     </div>
     <p class="error-text" id="lookupError" hidden></p>

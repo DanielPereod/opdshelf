@@ -389,6 +389,206 @@ async fn isbn_lookup_falls_back_to_google_books() {
 }
 
 #[tokio::test]
+async fn title_and_author_search_merges_providers_and_detects_isbn() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let cover_url = format!("{base}/b/cover.png");
+    let app = Router::new()
+        .route(
+            "/api/books",
+            get({
+                let cover_url = cover_url.clone();
+                move || async move {
+                    Json(json!({ "ISBN:9788437604947": {
+                        "title": "Cien años de soledad",
+                        "authors": [{ "name": "Gabriel García Márquez" }],
+                        "publishers": [{ "name": "Cátedra" }],
+                        "publish_date": "2007",
+                        "cover": { "large": cover_url }
+                    }}))
+                }
+            }),
+        )
+        .route(
+            "/search.json",
+            get(|axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>| async move {
+                if params.get("q").is_some_and(|q| q.contains("Empty")) {
+                    return Json(json!({ "docs": [] }));
+                }
+                Json(json!({ "docs": [
+                    {
+                        "title": "Dune",
+                        "author_name": ["Frank Herbert"],
+                        "publisher": ["Chilton Books"],
+                        "first_publish_year": 1965,
+                        "isbn": ["9780441172719"],
+                        "cover_i": 12345,
+                        "language": ["eng"],
+                        "subject": ["Science fiction"]
+                    },
+                    {
+                        "title": "Dune Messiah",
+                        "author_name": ["Frank Herbert"],
+                        "publisher": ["Putnam"],
+                        "first_publish_year": 1969
+                    }
+                ]}))
+            }),
+        )
+        .route(
+            "/books/v1/volumes",
+            get(move |axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>| {
+                let cover_url = cover_url.clone();
+                async move {
+                    if params.get("q").is_some_and(|q| q.contains("Empty")) {
+                        return Json(json!({ "totalItems": 0 }));
+                    }
+                    Json(json!({ "items": [
+                        { "volumeInfo": {
+                            "title": "Dune",
+                            "authors": ["Frank Herbert"],
+                            "publisher": "Ace",
+                            "publishedDate": "1990-09-01",
+                            "description": "<p>Arrakis.</p>",
+                            "language": "en",
+                            "industryIdentifiers": [{ "type": "ISBN_13", "identifier": "9780441172719" }],
+                            "imageLinks": { "thumbnail": cover_url }
+                        }},
+                        { "volumeInfo": {
+                            "title": "Children of Dune",
+                            "authors": ["Frank Herbert"],
+                            "publisher": "Berkley",
+                            "publishedDate": "1976",
+                            "description": "<p>Twin heirs.</p>"
+                        }}
+                    ]}))
+                }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let t = app_with(&[("OPENLIBRARY_URL", &base), ("GOOGLE_BOOKS_URL", &base)]);
+    write_epub(&t.books().join("with-isbn.epub"), &png(10, 15));
+    let no_isbn_opf = r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Dune</dc:title><dc:creator>Frank Herbert</dc:creator></metadata><manifest/></package>"#;
+    write_zip(
+        &t.books().join("no-isbn.epub"),
+        &[
+            ("mimetype", b"application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+            ),
+            ("content.opf", no_isbn_opf.as_bytes()),
+        ],
+    );
+
+    // Edit page pre-fills #lookupQuery with ISBN when available, or title + primary author otherwise
+    let with_isbn_html = t.text("/admin/edit/with-isbn.epub?panel=1").await;
+    assert!(with_isbn_html.contains(r#"id="lookupQuery""#));
+    assert!(with_isbn_html.contains(r#"value="9788437604947""#));
+
+    let no_isbn_html = t.text("/admin/edit/no-isbn.epub?panel=1").await;
+    assert!(no_isbn_html.contains(r#"id="lookupQuery""#));
+    assert!(no_isbn_html.contains(r#"value="Dune Frank Herbert""#));
+
+    // Title/author search merges Open Library + Google Books and deduplicates overlapping ISBNs
+    let (status, _, body) = t.get("/admin/lookup/search?q=Dune+Frank+Herbert").await;
+    assert_eq!(status, StatusCode::OK);
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let results = data["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0]["title"], "Dune");
+    assert_eq!(results[0]["description"], "Arrakis.");
+    assert_eq!(
+        results[0]["coverUrl"],
+        "https://covers.openlibrary.org/b/id/12345-L.jpg"
+    );
+    let titles: Vec<&str> = results.iter().filter_map(|r| r["title"].as_str()).collect();
+    assert!(titles.contains(&"Dune Messiah"));
+    assert!(titles.contains(&"Children of Dune"));
+
+    // Valid ISBN auto-detects exact ISBN lookup
+    let (status, _, body) = t.get("/admin/lookup/search?q=978-84-376-0494-7").await;
+    assert_eq!(status, StatusCode::OK);
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let results = data["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["title"], "Cien años de soledad");
+    assert_eq!(results[0]["source"], "Open Library");
+
+    // No matches returns empty results list
+    let (status, _, body) = t.get("/admin/lookup/search?q=EmptyQuery").await;
+    assert_eq!(status, StatusCode::OK);
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(data["results"].as_array().unwrap().len(), 0);
+
+    // Blank query returns HTTP 400 with localized Spanish message
+    let (status, _, body) = t
+        .send(
+            Request::get("/admin/lookup/search?q=%20%20")
+                .header(header::COOKIE, "opdshelf_lang=es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let err: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(err["error"], "Escribe un ISBN, título o autor");
+}
+
+#[tokio::test]
+async fn title_search_degrades_gracefully_on_partial_provider_failure() {
+    let ol_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ol_base = format!("http://{}", ol_listener.local_addr().unwrap());
+    let ol_app = Router::new().route("/search.json", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+    tokio::spawn(async move { axum::serve(ol_listener, ol_app).await.unwrap() });
+
+    let gb_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gb_base = format!("http://{}", gb_listener.local_addr().unwrap());
+    let gb_app = Router::new().route(
+        "/books/v1/volumes",
+        get(|| async {
+            Json(json!({ "items": [{ "volumeInfo": {
+                "title": "El sol también sale",
+                "authors": ["Ernest Hemingway"],
+                "publishedDate": "1926"
+            }}]}))
+        }),
+    );
+    tokio::spawn(async move { axum::serve(gb_listener, gb_app).await.unwrap() });
+
+    // Open Library 500 -> Google Books results still returned
+    let t = app_with(&[("OPENLIBRARY_URL", &ol_base), ("GOOGLE_BOOKS_URL", &gb_base)]);
+    let (status, _, body) = t.get("/admin/lookup/search?q=El+sol").await;
+    assert_eq!(status, StatusCode::OK);
+    let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let results = data["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["source"], "Google Books");
+    assert_eq!(results[0]["title"], "El sol también sale");
+
+    // Both providers failing -> HTTP 502 with localized error
+    let offline = app_with(&[
+        ("OPENLIBRARY_URL", &ol_base),
+        ("GOOGLE_BOOKS_URL", "http://127.0.0.1:9"),
+    ]);
+    let (status, _, body) = offline
+        .send(
+            Request::get("/admin/lookup/search?q=El+sol")
+                .header(header::COOKIE, "opdshelf_lang=es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let err: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        err["error"],
+        "No se puede conectar con Open Library ni con Google Books. Inténtalo más tarde."
+    );
+}
+
+#[tokio::test]
 async fn web_reader() {
     let t = app_with(&[]);
     write_epub(&t.books().join("b.epub"), &png(10, 15));

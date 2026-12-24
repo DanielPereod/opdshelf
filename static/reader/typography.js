@@ -3,7 +3,8 @@
 // passes a function that applies them; they are kept for every book.
 (function () {
   const KEY = 'opdshelf:typography';
-  const DEFAULTS = { font: 'original', spacing: 'normal', margins: 'normal', justify: false };
+  const DEFAULTS = { font: 'original', spacing: 'normal', margins: 'normal', justify: false, layout: 'double' };
+  const LAYOUTS = ['scroll', 'single', 'double'];
   const FONTS = {
     original: null,
     serif: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
@@ -48,7 +49,7 @@
     return box;
   }
 
-  function mount(apply) {
+  function mount(apply, options) {
     const controls = document.getElementById('controls');
     const settings = load();
     const save = () => { storeSet(KEY, JSON.stringify(settings)); apply(resolve(settings)); };
@@ -90,7 +91,7 @@
     check.checked = settings.justify;
     check.addEventListener('change', () => { settings.justify = check.checked; save(); });
 
-    panel.append(
+    const rows = [
       size,
       group(t('Font'), 'font', [
         ['original', t('Book')],
@@ -103,8 +104,18 @@
       group(t('Margins'), 'margins', [
         ['narrow', t('Narrow')], ['normal', t('Normal')], ['wide', t('Wide')],
       ], settings, (v) => { settings.margins = v; save(); }),
-      justify,
-    );
+    ];
+    if (options && options.layout) {
+      rows.push(
+        group(t('Layout'), 'layout', [
+          ['scroll', t('Scroll')],
+          ['single', t('1-Column')],
+          ['double', t('2-Column')],
+        ], settings, (v) => { settings.layout = v; save(); }),
+      );
+    }
+    rows.push(justify);
+    panel.append(...rows);
     document.getElementById('reader').append(panel);
 
     const open = (show) => {
@@ -131,8 +142,13 @@
       margin: MARGINS[settings.margins] ?? MARGINS.normal,
       margins: settings.margins in MARGINS ? settings.margins : 'normal',
       justify: Boolean(settings.justify),
+      layout: LAYOUTS.includes(settings.layout) ? settings.layout : DEFAULTS.layout,
     };
   }
 
-  window.ReaderTypography = { mount };
+  function read() {
+    return resolve(load());
+  }
+
+  window.ReaderTypography = { mount, read };
 })();

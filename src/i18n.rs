@@ -982,6 +982,13 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("That address is not a web page", "Esa dirección no es una página web"),
     ("No article was found on that page", "No se encontró ningún artículo en esa página"),
     ("The article could not be saved", "No se pudo guardar el artículo"),
+    ("Active filters", "Filtros activos"),
+    ("Clear all", "Limpiar todo"),
+    ("Clear filters", "Limpiar filtros"),
+    ("Remove {name}", "Quitar {name}"),
+    ("Subject", "Tema"),
+    ("Shelf", "Estantería"),
+    ("Search title, author, subject or filter (e.g. lang:es -pdf)", "Buscar título, autor, tema o filtro (p. ej. lang:es -pdf)"),
 ];
 
 #[cfg(test)]

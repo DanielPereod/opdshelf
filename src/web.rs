@@ -469,7 +469,7 @@ pub fn admin_redirect(folder: &str, notice: Option<&str>, error: Option<&str>) -
 /// A book as a row of the library page.
 fn book_row(book: &Book) -> serde_json::Value {
     let flag = |on: bool| if on { "1" } else { "" };
-    json!({
+    let mut row = json!({
         "path": book.path,
         "title": book.title,
         "authors": book.author_line(),
@@ -487,7 +487,19 @@ fn book_row(book: &Book) -> serde_json::Value {
         } else {
             String::new()
         },
-    })
+    });
+    if let Some(map) = row.as_object_mut() {
+        if !book.meta.subjects.is_empty() {
+            map.insert("subjects".into(), json!(book.meta.subjects));
+        }
+        if let Some(lang) = book.meta.language.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            map.insert("language".into(), json!(lang));
+        }
+        if let Some(publisher) = book.meta.publisher.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            map.insert("publisher".into(), json!(publisher));
+        }
+    }
+    row
 }
 
 fn books_script(books: &[&Book]) -> String {

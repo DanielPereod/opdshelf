@@ -54,11 +54,12 @@
     <dt>{{t "Date"}}</dt>
     <dd>{{#if meta.date}}{{meta.date}}{{else}}—{{/if}}</dd>
     <dt>{{t "Language"}}</dt>
-    <dd>{{#if meta.language}}<span data-lang-code="{{meta.language}}">{{meta.language}}</span>{{else}}—{{/if}}</dd>
+    <dd>{{#if meta.language}}<button type="button" class="text-link" data-goto="lang" data-value="{{meta.language}}"><span data-lang-code="{{meta.language}}">{{meta.language}}</span></button>{{else}}—{{/if}}</dd>
     <dt>{{#if identifierIsIsbn}}ISBN{{else}}{{t "Identifier"}}{{/if}}</dt>
     <dd{{#if meta.identifier}} class="mono"{{/if}}>{{#if meta.identifier}}{{meta.identifier}}{{else}}—{{/if}}</dd>
     <dt>{{t "Subjects"}}</dt>
-    <dd>{{#if meta.subjects}}{{#each meta.subjects}}{{#if @index}}, {{/if}}{{this}}{{/each}}{{else}}—{{/if}}</dd>
+    <dd>{{#if meta.subjects}}{{#each meta.subjects}}{{#if @index}}, {{/if}}<button type="button" class="text-link"
+        data-goto="subject" data-value="{{this}}" title="{{t "Show the books of {name}" name=this}}">{{this}}</button>{{/each}}{{else}}—{{/if}}</dd>
   </dl>
   <div class="rule"></div>
   <dl class="kv">

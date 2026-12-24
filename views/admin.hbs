@@ -47,6 +47,14 @@
         <summary><h2>{{t "Book series"}}</h2><i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
         <div id="seriesShelves"></div>
       </details>
+      <details class="nav-group" id="subjectsGroup" hidden>
+        <summary><h2>{{t "Subjects"}}</h2><i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
+        <div id="subjectShelves"></div>
+      </details>
+      <details class="nav-group" id="languagesGroup" hidden>
+        <summary><h2>{{t "Language"}}</h2><i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
+        <div id="languageShelves"></div>
+      </details>
 
       <div class="nav-head">
         <h2>{{t "Folders"}}</h2>
@@ -114,7 +122,8 @@
       <label class="search">
         <i class="fas fa-magnifying-glass"></i>
         <input type="search" id="bookSearch" class="input" placeholder="{{t "Search"}}"
-          aria-label="{{t "Search title, author or file"}}">
+          aria-label="{{t "Search title, author, subject or filter (e.g. lang:es -pdf)"}}"
+          title="{{t "Search title, author, subject or filter (e.g. lang:es -pdf)"}}">
         <kbd>/</kbd>
       </label>
       <span class="spacer"></span>
@@ -151,6 +160,13 @@
       </button>
       {{/unless}}
     </header>
+
+    <div class="filter-bar" id="filterBar" aria-label="{{t "Active filters"}}" hidden>
+      <div class="filter-chips" id="filterChips"></div>
+      <button type="button" class="btn btn-quiet btn-small filter-clear" id="clearFilters">
+        <i class="fas fa-xmark" aria-hidden="true"></i>{{t "Clear all"}}
+      </button>
+    </div>
 
     {{#unless shellPage}}
     {{#if notice}}
@@ -476,6 +492,7 @@
 <script src="/static/app/markdown.js?v={{v}}"></script>
 <script src="/static/app/notes.js?v={{v}}"></script>
 <script src="/static/app/menu.js?v={{v}}"></script>
+<script src="/static/app/search.js?v={{v}}"></script>
 <script data-accept="{{accept}}" data-read-only="{{#if readOnly}}true{{/if}}" data-articles="{{articlesFolder}}">
   (function () {
     const $ = (id) => document.getElementById(id);
@@ -494,8 +511,8 @@
     // so a library of thousands of books opens quickly.
     const PAGE = 100;
     const booksData = $('booksData');
-    const rows = (list && booksData ? JSON.parse(booksData.textContent) : [])
-      .map((d) => ({ dataset: d, hidden: false, checked: false, el: null }));
+    const makeRow = (d) => ({ dataset: d, search: BookSearch.indexBook(d, languageName), hidden: false, checked: false, el: null });
+    const rows = (list && booksData ? JSON.parse(booksData.textContent) : []).map(makeRow);
     const byPath = new Map(rows.map((r) => [r.dataset.path, r]));
     window.bookByPath = (path) => byPath.get(path)?.dataset;
     // Paths are relative to the books folder, `/` separated; `''` is its root
@@ -518,7 +535,11 @@
     const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
     // Books and folders are dragged with a mouse; touch screens use the menus
     const canDrag = !readOnly && matchMedia('(hover: hover)').matches;
-    const state = { shelf: 'all', value: '', sort: 'date', dir: 'desc', query: '' };
+    const FACET_KEYS = ['folder', 'author', 'series', 'subject', 'lang', 'format'];
+    const PRIMARY_SHELVES = new Set(['all', 'articles', 'reading', 'finished', 'notstarted', 'recent', 'incomplete']);
+    const emptyFacets = () => ({ folder: '', author: '', series: '', subject: '', lang: '', format: '' });
+    const state = { shelf: 'all', facets: emptyFacets(), sort: 'date', dir: 'desc', query: '' };
+    const hasFacets = () => FACET_KEYS.some((k) => Boolean(state.facets[k]));
     const libraryRoot = t('the library root');
     // Book path → its current position, from /api/progress
     const progress = new Map();
@@ -527,6 +548,12 @@
     const isReading = (p) => p && p.percentage > 0 && p.percentage < FINISHED;
     const isFinished = (p) => p && p.percentage >= FINISHED;
     const isNotStarted = (p) => !p || !(p.percentage > 0);
+    const rowStatus = (row) => {
+      const p = progress.get(row.dataset.path);
+      if (isReading(p)) return 'reading';
+      if (isFinished(p)) return 'finished';
+      return 'notstarted';
+    };
 
     // Dates and sizes in the page's language, and drawn covers for books without one
     const pageLang = document.documentElement.lang || undefined;
@@ -536,7 +563,7 @@
       if (row.el) return row.el;
       const d = row.dataset;
       const el = $('bookRow').content.firstElementChild.cloneNode(true);
-      Object.entries(d).forEach(([key, value]) => { el.dataset[key] = value; });
+      Object.entries(d).forEach(([key, value]) => { if (typeof value === 'string') el.dataset[key] = value; });
       el._row = row;
       const box = el.querySelector('.pick input');
       box.value = d.path;
@@ -630,16 +657,25 @@
     if ($('moreBooks')) $('moreBooks').addEventListener('click', () => { limit += PAGE; renderRows(); });
     $('recentCount').textContent = bookRows().filter((r) => Date.parse(r.dataset.added) > weekAgo).length;
 
-    // Authors, series and formats shelves, from the books on the page. They are
-    // drawn again when books come, go or change, so the shelf shown stays marked.
+    // Authors, series, subjects, languages and formats shelves, from the books on the page.
+    // They are drawn again when books come, go or change, so active facets stay marked.
     const authorsOf = (row) => (row.dataset.authorList || '').split('\n').filter(Boolean);
-    const shelfIcons = { author: 'far fa-user', series: 'fas fa-layer-group', format: 'far fa-file' };
-    function buildShelves(group, box, kind, names, byCount) {
+    const subjectsOf = (row) => BookSearch.subjectsOf(row.dataset);
+    const langOf = (row) => (row.dataset.language || '').trim().toLowerCase();
+    const shelfIcons = {
+      author: 'far fa-user',
+      series: 'fas fa-layer-group',
+      subject: 'fas fa-tag',
+      lang: 'fas fa-globe',
+      format: 'far fa-file',
+    };
+    function buildShelves(group, box, kind, names, byCount, labelFn) {
       const counts = new Map();
       names.forEach((n) => counts.set(n, (counts.get(n) || 0) + 1));
       group.hidden = counts.size === 0;
+      const labelOf = (v) => (labelFn ? labelFn(v) : v);
       const sorted = Array.from(counts.entries())
-        .sort((a, b) => (byCount ? b[1] - a[1] : 0) || collator.compare(a[0], b[0]));
+        .sort((a, b) => (byCount ? b[1] - a[1] : 0) || collator.compare(labelOf(a[0]), labelOf(b[0])));
       box.replaceChildren(...sorted.map(([name, count]) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -647,10 +683,11 @@
         b.dataset.shelf = kind;
         b.dataset.value = name;
         b.innerHTML = `<i class="${shelfIcons[kind]}"></i><span class="label"></span><span class="count"></span>`;
-        b.querySelector('.label').textContent = name;
-        b.querySelector('.label').title = name;
+        const text = labelOf(name);
+        b.querySelector('.label').textContent = text;
+        b.querySelector('.label').title = text !== name ? `${text} (${name})` : name;
         b.querySelector('.count').textContent = count;
-        b.setAttribute('aria-current', state.shelf === kind && state.value === name);
+        b.setAttribute('aria-current', state.facets[kind] === name);
         return b;
       }));
       // With many names, the first ones and a button for the rest
@@ -682,6 +719,8 @@
       const series = books.map((r) => r.dataset.series).filter(Boolean);
       buildShelves($('authorsGroup'), $('authorShelves'), 'author', books.flatMap(authorsOf));
       buildShelves($('seriesGroup'), $('seriesShelves'), 'series', series);
+      buildShelves($('subjectsGroup'), $('subjectShelves'), 'subject', books.flatMap(subjectsOf), true);
+      buildShelves($('languagesGroup'), $('languageShelves'), 'lang', books.map(langOf).filter(Boolean), true, languageName);
       buildShelves($('formatsGroup'), $('formatShelves'), 'format', books.map((r) => r.dataset.format).filter(Boolean), true);
       fillList('authorOptions', books.flatMap(authorsOf));
       fillList('seriesOptions', series);
@@ -726,21 +765,28 @@
     function inShelf(row) {
       const d = row.dataset;
       const p = progress.get(d.path);
+      const f = state.facets;
       // Articles have a shelf of their own, and show in their folder, but not with the books
-      if (state.shelf === 'articles') return isArticle(row);
-      if (state.shelf !== 'folder' && isArticle(row)) return false;
-      switch (state.shelf) {
-        case 'reading': return isReading(p);
-        case 'finished': return isFinished(p);
-        case 'notstarted': return isNotStarted(p);
-        case 'recent': return Date.parse(d.added) > weekAgo;
-        case 'incomplete': return d.incomplete === '1';
-        case 'folder': return d.folder === state.value || d.folder.startsWith(state.value + '/');
-        case 'format': return d.format === state.value;
-        case 'author': return authorsOf(row).includes(state.value);
-        case 'series': return d.series === state.value;
-        default: return true;
+      const inArticlesFolder = Boolean(articlesFolder && f.folder && within(f.folder, articlesFolder));
+      if (state.shelf === 'articles') {
+        if (!isArticle(row)) return false;
+      } else if (!inArticlesFolder && isArticle(row)) {
+        return false;
       }
+      switch (state.shelf) {
+        case 'reading': if (!isReading(p)) return false; break;
+        case 'finished': if (!isFinished(p)) return false; break;
+        case 'notstarted': if (!isNotStarted(p)) return false; break;
+        case 'recent': if (!(Date.parse(d.added) > weekAgo)) return false; break;
+        case 'incomplete': if (d.incomplete !== '1') return false; break;
+      }
+      if (f.folder && !(d.folder === f.folder || d.folder.startsWith(f.folder + '/'))) return false;
+      if (f.author && !authorsOf(row).includes(f.author)) return false;
+      if (f.series && d.series !== f.series) return false;
+      if (f.subject && !subjectsOf(row).includes(f.subject)) return false;
+      if (f.lang && langOf(row) !== f.lang) return false;
+      if (f.format && d.format !== f.format) return false;
+      return true;
     }
 
     const emptyTexts = {
@@ -750,13 +796,81 @@
       articles: [t('No articles yet'), t('Save a web page with Save article, or share it from the Android app.')],
     };
 
+    const facetLabels = {
+      folder: () => t('Folder'),
+      author: () => t('Author'),
+      series: () => t('Series'),
+      subject: () => t('Subject'),
+      lang: () => t('Language'),
+      format: () => t('Format'),
+    };
+    function facetDisplay(kind, value) {
+      if (kind === 'lang') return languageName(value);
+      return value;
+    }
+    function shelfLabel(shelf) {
+      const btn = document.querySelector(`#side [data-shelf="${shelf}"]`);
+      return btn ? btn.querySelector('.label').textContent : t('All books');
+    }
+
+    function renderFilterBar() {
+      const bar = $('filterBar');
+      const box = $('filterChips');
+      if (!bar || !box) return;
+      const chips = [];
+      const addChip = (kindLabel, valueLabel, onRemove) => {
+        const chip = document.createElement('span');
+        chip.className = 'filter-chip';
+        if (kindLabel) {
+          const kind = document.createElement('span');
+          kind.className = 'filter-chip-kind';
+          kind.textContent = kindLabel + ':';
+          chip.append(kind);
+        }
+        const val = document.createElement('span');
+        val.className = 'filter-chip-val';
+        val.textContent = valueLabel;
+        val.title = valueLabel;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'filter-chip-remove';
+        btn.title = t('Remove {name}', { name: valueLabel });
+        btn.setAttribute('aria-label', t('Remove {name}', { name: valueLabel }));
+        btn.innerHTML = '<i class="fas fa-xmark" aria-hidden="true"></i>';
+        btn.addEventListener('click', onRemove);
+        chip.append(val, btn);
+        chips.push(chip);
+      };
+      const facetsActive = hasFacets();
+      if (facetsActive && state.shelf !== 'all') {
+        addChip(t('Shelf'), shelfLabel(state.shelf), () => {
+          state.shelf = 'all';
+          syncShelfUi();
+          syncUrl(false);
+          refresh();
+        });
+      }
+      FACET_KEYS.forEach((kind) => {
+        const value = state.facets[kind];
+        if (!value) return;
+        addChip(facetLabels[kind](), facetDisplay(kind, value), () => {
+          state.facets[kind] = '';
+          syncShelfUi();
+          syncUrl(false);
+          refresh();
+        });
+      });
+      box.replaceChildren(...chips);
+      bar.hidden = chips.length === 0;
+    }
+
     function refresh(keepPage) {
-      const query = searchable(state.query).trim();
+      const rawQuery = state.query.trim();
+      const tokens = BookSearch.parseQuery(state.query);
+      const facetsActive = hasFacets();
       let shown = 0;
       rows.forEach((row) => {
-        const d = row.dataset;
-        const text = searchable(d.title + ' ' + d.authors + ' ' + d.series + ' ' + d.path);
-        const visible = inShelf(row) && (!query || text.includes(query));
+        const visible = inShelf(row) && BookSearch.matchesQuery(row.search, tokens, rowStatus(row));
         row.hidden = !visible;
         if (visible) shown++;
         else setChecked(row, false);
@@ -785,22 +899,27 @@
       }[state.sort];
       const sign = state.dir === 'desc' ? -1 : 1;
       // The reading shelves list what was read last first
-      const sorter = (state.shelf === 'reading' || state.shelf === 'finished') && !query
+      const sorter = (state.shelf === 'reading' || state.shelf === 'finished') && !rawQuery
         ? (a, b) => lastRead(b) - lastRead(a)
         : (a, b) => sign * compare(a, b);
       rows.sort(sorter);
       if (!keepPage) limit = PAGE;
       renderRows();
+      renderFilterBar();
       $('shownCount').textContent = shown;
       if ($('noMatches')) {
         $('noMatches').hidden = shown > 0 || rows.length === 0;
-        const [title, text] = (!query && emptyTexts[state.shelf]) || [t('No books match'), t('Try another word or shelf.')];
+        const onlyFolder = !rawQuery && state.shelf === 'all' && Boolean(state.facets.folder)
+          && FACET_KEYS.every((k) => k === 'folder' || !state.facets[k]);
+        const [title, text] = (!rawQuery && !facetsActive && emptyTexts[state.shelf])
+          || [t('No books match'), t('Try another word or shelf.')];
         $('noMatchesTitle').textContent = title;
-        $('clearSearch').hidden = !query;
+        const emptyFolder = onlyFolder && shown === 0;
+        $('clearSearch').hidden = !(rawQuery || facetsActive) || emptyFolder;
+        $('clearSearch').innerHTML = `<i class="fas fa-xmark"></i>${rawQuery ? t('Clear search') : t('Clear filters')}`;
         document.querySelector('.cols').hidden = shown === 0;
         $('noMatchesText').textContent = text;
         // An empty folder says how to fill it, and can be deleted
-        const emptyFolder = !query && state.shelf === 'folder' && shown === 0;
         $('folderEmptyActions').hidden = !emptyFolder;
         $('noMatches').querySelector('i').className = emptyFolder ? 'far fa-folder-open' : 'fas fa-magnifying-glass';
         if (emptyFolder) {
@@ -829,20 +948,64 @@
       updateBulk();
     }
 
-    function selectShelf(button) {
-      // Coming from another page (settings, devices…) the library is a new step
-      // in the history, so Back returns to that page
-      const fromPage = currentPage();
-      showPage('library');
-      if (button.dataset.shelf === 'folder') revealFolder(button.dataset.value);
-      const group = button.closest('details');
-      if (group) group.open = true;
-      if (group && button.classList.contains('extra')) group.classList.add('expanded');
-      document.querySelectorAll('[data-shelf]').forEach((b) => b.setAttribute('aria-current', b === button));
-      state.shelf = button.dataset.shelf;
-      state.value = button.dataset.value || '';
-      $('shelfTitle').textContent = button.querySelector('.label').textContent;
-      const folder = state.shelf === 'folder' ? state.value : '';
+    function applyUrlParams(url) {
+      if (state.shelf !== 'all') url.searchParams.set('shelf', state.shelf);
+      else url.searchParams.delete('shelf');
+      FACET_KEYS.forEach((k) => {
+        if (state.facets[k]) url.searchParams.set(k, state.facets[k]);
+        else url.searchParams.delete(k);
+      });
+      if (state.query.trim()) url.searchParams.set('q', state.query);
+      else url.searchParams.delete('q');
+    }
+    function syncUrl(push) {
+      const url = new URL(location.href);
+      if (pageFromPath(url.pathname).page !== 'library') url.pathname = '/admin';
+      if (url.pathname === '/admin') applyUrlParams(url);
+      if (push) history.pushState({ page: 'library' }, '', url);
+      else history.replaceState(history.state, '', url);
+    }
+    function readUrlState() {
+      const params = new URLSearchParams(location.search);
+      const shelf = params.get('shelf') || 'all';
+      state.shelf = PRIMARY_SHELVES.has(shelf) ? shelf : 'all';
+      FACET_KEYS.forEach((k) => {
+        let v = params.get(k) || '';
+        if (k === 'lang') v = v.trim().toLowerCase();
+        state.facets[k] = v;
+      });
+      state.query = params.get('q') || '';
+      if ($('bookSearch')) $('bookSearch').value = state.query;
+    }
+    function revealActiveFacets() {
+      if (state.facets.folder) revealFolder(state.facets.folder);
+      FACET_KEYS.forEach((kind) => {
+        const val = state.facets[kind];
+        if (!val || kind === 'folder') return;
+        const btn = Array.from(document.querySelectorAll(`#side [data-shelf="${kind}"]`)).find((b) => b.dataset.value === val);
+        if (!btn) return;
+        const group = btn.closest('details');
+        if (group) group.open = true;
+        if (group && btn.classList.contains('extra')) group.classList.add('expanded');
+      });
+    }
+    function syncShelfUi() {
+      const onLibrary = currentPage() === 'library';
+      document.querySelectorAll('#side [data-shelf]').forEach((b) => {
+        const kind = b.dataset.shelf;
+        const active = onLibrary && (PRIMARY_SHELVES.has(kind) ? state.shelf === kind : state.facets[kind] === (b.dataset.value || ''));
+        b.setAttribute('aria-current', active);
+      });
+      const activeFacets = FACET_KEYS.filter((k) => Boolean(state.facets[k]));
+      if (state.shelf !== 'all') {
+        $('shelfTitle').textContent = shelfLabel(state.shelf);
+      } else if (activeFacets.length === 1) {
+        const kind = activeFacets[0];
+        $('shelfTitle').textContent = kind === 'folder' ? baseName(state.facets.folder) : facetDisplay(kind, state.facets[kind]);
+      } else {
+        $('shelfTitle').textContent = t('All books');
+      }
+      const folder = state.facets.folder || '';
       $('folderMenuBtn').hidden = !folder;
       if ($('articleBtn')) {
         $('articleBtn').hidden = state.shelf !== 'articles';
@@ -850,15 +1013,51 @@
       }
       $('dropOverlayTarget').textContent = folder || libraryRoot;
       $('uploadFolder').value = folder;
-      const url = new URL(location.href);
-      if (pageFromPath(url.pathname).page !== 'library') url.pathname = '/admin';
-      if (folder && url.pathname === '/admin') url.searchParams.set('folder', folder);
-      else url.searchParams.delete('folder');
-      if (fromPage !== 'library') history.pushState({ page: 'library' }, '', url);
-      else history.replaceState(history.state, '', url);
+    }
+
+    function setFacet(kind, value, opts) {
+      const fromPage = currentPage();
+      showPage('library');
+      const normalized = kind === 'lang' ? String(value || '').trim().toLowerCase() : String(value || '');
+      const toggle = !opts || opts.toggle !== false;
+      state.facets[kind] = toggle && state.facets[kind] === normalized ? '' : normalized;
+      if (state.facets[kind]) revealActiveFacets();
+      syncShelfUi();
+      syncUrl(fromPage !== 'library');
       closeMenu();
       refresh();
     }
+
+    function selectShelf(button) {
+      // Coming from another page (settings, devices…) the library is a new step
+      // in the history, so Back returns to that page
+      const fromPage = currentPage();
+      const kind = button.dataset.shelf;
+      const value = button.dataset.value || '';
+      if (!PRIMARY_SHELVES.has(kind)) {
+        setFacet(kind, value, { toggle: true });
+        return;
+      }
+      showPage('library');
+      if (kind === 'all' && state.shelf === 'all' && hasFacets()) {
+        state.facets = emptyFacets();
+      } else {
+        state.shelf = kind;
+      }
+      syncShelfUi();
+      syncUrl(fromPage !== 'library');
+      closeMenu();
+      refresh();
+    }
+
+    function clearAllFilters() {
+      state.shelf = 'all';
+      state.facets = emptyFacets();
+      syncShelfUi();
+      syncUrl(false);
+      refresh();
+    }
+    if ($('clearFilters')) $('clearFilters').addEventListener('click', clearAllFilters);
 
     // Folders are drawn again when they change, so their clicks are caught on the sidebar
     $('side').addEventListener('click', (e) => {
@@ -868,15 +1067,17 @@
     document.addEventListener('click', (e) => {
       const go = e.target.closest('[data-goto-shelf]');
       if (go) selectShelf(document.querySelector(`[data-shelf="${go.dataset.gotoShelf}"]`));
-      // An author or a series in the book panel shows its shelf
+      // An author, series, subject or language in the book panel filters the library
       const link = e.target.closest('[data-goto]');
       if (link) {
-        const shelf = Array.from(document.querySelectorAll(`.nav-item[data-shelf="${link.dataset.goto}"]`))
-          .find((b) => b.dataset.value === link.dataset.value);
-        if (shelf) {
+        const kind = link.dataset.goto;
+        const val = kind === 'lang' ? (link.dataset.value || '').trim().toLowerCase() : (link.dataset.value || '');
+        if (FACET_KEYS.includes(kind) && val) {
           if (panelFloats.matches) closePanel(true);
-          selectShelf(shelf);
-          shelf.scrollIntoView({ block: 'nearest' });
+          setFacet(kind, val, { toggle: false });
+          const shelf = Array.from(document.querySelectorAll(`.nav-item[data-shelf="${kind}"]`))
+            .find((b) => b.dataset.value === val);
+          if (shelf) shelf.scrollIntoView({ block: 'nearest' });
         }
       }
     });
@@ -896,14 +1097,19 @@
       refresh();
     });
     if ($('clearSearch')) $('clearSearch').addEventListener('click', () => {
-      $('bookSearch').value = '';
-      state.query = '';
-      refresh();
-      $('bookSearch').focus();
+      if (state.query.trim()) {
+        $('bookSearch').value = '';
+        state.query = '';
+        syncUrl(false);
+        refresh();
+        $('bookSearch').focus();
+      } else {
+        clearAllFilters();
+      }
     });
-    $('bookSearch').addEventListener('input', (e) => { state.query = e.target.value; refresh(); });
+    $('bookSearch').addEventListener('input', (e) => { state.query = e.target.value; syncUrl(false); refresh(); });
     $('bookSearch').addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; state.query = ''; refresh(); }
+      if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; state.query = ''; syncUrl(false); refresh(); }
     });
     document.addEventListener('keydown', (e) => {
       const typing = isTyping(document.activeElement) || Boolean(document.querySelector('dialog[open]'));
@@ -957,7 +1163,7 @@
 
     function renderContinue() {
       const box = $('continue');
-      const show = state.shelf === 'all' && !state.query.trim() && !$('books').closest('[hidden]');
+      const show = state.shelf === 'all' && !hasFacets() && !state.query.trim() && !$('books').closest('[hidden]');
       const reading = Array.from(progress.entries())
         .filter(([path, p]) => byPath.has(path) && !isArticle(byPath.get(path)) && isReading(p))
         .sort((a, b) => b[1].timestamp - a[1].timestamp)
@@ -1411,7 +1617,7 @@
       markSelected(null);
       if (push) {
         const url = new URL(pageUrl(currentPage()), location.href);
-        if (state.shelf === 'folder' && currentPage() === 'library') url.searchParams.set('folder', state.value);
+        if (currentPage() === 'library') applyUrlParams(url);
         history.pushState({ panel: null }, '', url);
       }
       shownUrl = location.pathname + location.search;
@@ -1589,6 +1795,12 @@
         closePanel(false);
         const { page, tab } = pageFromPath(path);
         showPage(page, tab);
+        if (page === 'library') {
+          readUrlState();
+          revealActiveFacets();
+          syncShelfUi();
+          refresh();
+        }
       }
       shownUrl = location.pathname + location.search;
     });
@@ -1817,7 +2029,7 @@
       });
       const parents = new Set(folders.map(parentOf).filter(Boolean));
       folderBox.classList.toggle('nested', parents.size > 0);
-      const current = state.shelf === 'folder' && currentPage() === 'library' ? state.value : null;
+      const current = currentPage() === 'library' ? state.facets.folder || null : null;
       const focused = document.activeElement && folderBox.contains(document.activeElement)
         ? [document.activeElement.closest('.nav-folder')?.dataset.folder, document.activeElement.className] : null;
       const items = folders.map((path) => {
@@ -1959,7 +2171,7 @@
     let keyboardMenuAt = 0;
 
     // ------------------------------------------------------------ folder actions
-    const currentFolder = () => (state.shelf === 'folder' ? state.value : '');
+    const currentFolder = () => state.facets.folder || '';
     function folderMenu(path, at, trigger, inToolbar) {
       const name = baseName(path);
       const count = booksUnder(path);
@@ -2049,15 +2261,17 @@
       folders = folders.map((f) => relocate(f, from, to) ?? f);
       closedFolders = new Set(Array.from(closedFolders).map((f) => relocate(f, from, to) ?? f));
       saveClosed();
-      const viewing = state.shelf === 'folder' && within(state.value, from);
-      if (viewing) state.value = relocate(state.value, from, to);
+      const viewing = Boolean(state.facets.folder) && within(state.facets.folder, from);
+      if (viewing) state.facets.folder = relocate(state.facets.folder, from, to);
       applyBookMoves(rows.filter((r) => within(r.dataset.folder, from))
         .map((r) => ({ from: r.dataset.path, to: relocate(r.dataset.path, from, to) })));
       // An empty folder moves no book, so the tree is drawn again here too
       renderFolders();
       if (viewing && currentPage() === 'library') {
-        const item = folderItem(state.value);
-        if (item) selectShelf(item);
+        revealActiveFacets();
+        syncShelfUi();
+        syncUrl(false);
+        refresh();
       }
     }
 
@@ -2074,12 +2288,15 @@
         return;
       }
       folders = folders.filter((f) => !within(f, path));
-      const viewing = state.shelf === 'folder' && within(state.value, path);
+      const viewing = Boolean(state.facets.folder) && within(state.facets.folder, path);
+      if (viewing) state.facets.folder = parentOf(path);
       renderFolders();
       if (viewing) {
-        const parent = folderItem(parentOf(path)) || document.querySelector('[data-shelf="all"]');
-        selectShelf(parent);
-        parent.focus();
+        syncShelfUi();
+        syncUrl(false);
+        refresh();
+        const parent = folderItem(state.facets.folder) || document.querySelector('[data-shelf="all"]');
+        if (parent) parent.focus();
       }
       showToast(t('Deleted folder {folder}', { folder: path }));
     }
@@ -2172,9 +2389,11 @@
         if (booksUnder(folder) || folders.some((f) => f.startsWith(folder + '/'))) continue;
         try { await api('/api/folders/delete', { path: folder }); } catch { continue; }
         folders = folders.filter((f) => f !== folder);
-        if (state.shelf === 'folder' && state.value === folder) {
-          const parent = folderItem(parentOf(folder)) || document.querySelector('[data-shelf="all"]');
-          if (parent) selectShelf(parent);
+        if (state.facets.folder === folder) {
+          state.facets.folder = parentOf(folder);
+          syncShelfUi();
+          syncUrl(false);
+          refresh();
         }
       }
       renderFolders();
@@ -2194,6 +2413,7 @@
         d.path = to;
         d.folder = parentOf(to);
         if (d.cover) d.cover = '/thumb/' + encodePath(to) + (d.cover.includes('?') ? d.cover.slice(d.cover.indexOf('?')) : '');
+        row.search = BookSearch.indexBook(d, languageName);
         byPath.set(to, row);
         if (progress.has(from)) { progress.set(to, progress.get(from)); progress.delete(from); }
         // Built again with its new path the next time it is shown
@@ -2271,7 +2491,7 @@
       let added = 0;
       data.forEach((d) => {
         if (byPath.has(d.path)) return;
-        const row = { dataset: d, hidden: false, checked: false, el: null };
+        const row = makeRow(d);
         rows.push(row);
         byPath.set(d.path, row);
         added++;
@@ -2740,11 +2960,11 @@
     })();
 
     // After a delete or another form that reloads the page, the same shelf,
-    // search and scroll come back
+    // facets, search and scroll come back
     function rememberView() {
       try {
         sessionStorage.setItem('opdshelf:view', JSON.stringify({
-          shelf: state.shelf, value: state.value, query: state.query, scroll: $('books').scrollTop, at: Date.now(),
+          shelf: state.shelf, facets: { ...state.facets }, query: state.query, scroll: $('books').scrollTop, at: Date.now(),
         }));
       } catch { }
     }
@@ -2755,21 +2975,27 @@
       sessionStorage.removeItem('opdshelf:view');
     } catch { }
     if (restored && !(Date.now() - restored.at < 60000)) restored = null;
-    const findShelf = (shelf, value) => Array.from(document.querySelectorAll('#side [data-shelf]'))
-      .find((b) => b.dataset.shelf === shelf && (b.dataset.value || '') === (value || ''));
 
     renderFolders();
-    const initial = folderBox.dataset.current ? folderItem(folderBox.dataset.current) : null;
-    const back = restored && findShelf(restored.shelf, restored.value);
     localizeFields(document);
     if (currentPage() !== 'library') { showPage(currentPage(), settingsTab); refresh(); }
-    else if (back) {
+    else if (restored) {
+      state.shelf = PRIMARY_SHELVES.has(restored.shelf) ? restored.shelf : 'all';
+      state.facets = { ...emptyFacets(), ...(restored.facets || {}) };
       state.query = restored.query || '';
-      $('bookSearch').value = state.query;
-      selectShelf(back);
+      if ($('bookSearch')) $('bookSearch').value = state.query;
+      revealActiveFacets();
+      syncShelfUi();
+      syncUrl(false);
+      refresh();
       $('books').scrollTop = restored.scroll || 0;
-    } else if (initial) selectShelf(initial);
-    else refresh();
+    } else {
+      readUrlState();
+      if (!state.facets.folder && folderBox.dataset.current) state.facets.folder = folderBox.dataset.current;
+      revealActiveFacets();
+      syncShelfUi();
+      refresh();
+    }
     loadProgress();
     paintNotes();
     liveSync.connect();

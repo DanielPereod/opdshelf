@@ -250,5 +250,51 @@
       : t('{device} is at {pct}%', { device: from, pct }), { label: t('Go there'), run: go });
   }
 
-  window.ReaderSync = { create, toast, remoteToast };
+  // Replaces the loading overlay with an interactive error message and recovery actions
+  function showError(statusEl, message, options = {}) {
+    if (!statusEl) return;
+    statusEl.hidden = false;
+    statusEl.textContent = '';
+    statusEl.classList.add('loading-error');
+    statusEl.setAttribute('role', 'alert');
+
+    const box = document.createElement('div');
+    box.className = 'reader-error';
+
+    const text = document.createElement('p');
+    text.className = 'reader-error-message';
+    text.textContent = message;
+    box.append(text);
+
+    const actions = document.createElement('div');
+    actions.className = 'reader-error-actions';
+
+    if (typeof options.onRetry === 'function') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn-primary';
+      const icon = document.createElement('i');
+      icon.className = 'fas fa-rotate-right';
+      icon.setAttribute('aria-hidden', 'true');
+      retry.append(icon, document.createTextNode(t('Retry')));
+      retry.onclick = () => options.onRetry();
+      actions.append(retry);
+    }
+
+    if (options.downloadUrl) {
+      const link = document.createElement('a');
+      link.className = 'btn';
+      link.href = options.downloadUrl;
+      const icon = document.createElement('i');
+      icon.className = 'fas fa-download';
+      icon.setAttribute('aria-hidden', 'true');
+      link.append(icon, document.createTextNode(t('Download')));
+      actions.append(link);
+    }
+
+    if (actions.childNodes.length > 0) box.append(actions);
+    statusEl.append(box);
+  }
+
+  window.ReaderSync = { create, toast, remoteToast, showError };
 })();

@@ -399,15 +399,39 @@ async fn web_reader() {
     std::fs::write(t.books().join("t.txt"), "Hola <mundo>\nlínea dos").unwrap();
     std::fs::write(t.books().join("m.mobi"), "x").unwrap();
 
-    assert!(t
-        .text("/read/b.epub")
-        .await
-        .contains("/static/vendor/epubjs/epub.min.js"));
+    let epub_html = t.text("/read/b.epub").await;
+    assert!(epub_html.contains("/static/vendor/epubjs/epub.min.js"));
+    assert!(epub_html.contains(r#"href="/download/b.epub""#));
     let text = t.text("/read/t.txt").await;
     assert!(text.contains("Hola &lt;mundo&gt;") && text.contains("línea dos"));
-    assert!(t.text("/read/c.cbz").await.contains(r#"data-path="c.cbz""#));
-    let (status, _, _) = t.get("/read/m.mobi").await;
+    let comic_html = t.text("/read/c.cbz").await;
+    assert!(comic_html.contains(r#"data-path="c.cbz""#));
+    assert!(comic_html.contains(r#"href="/download/c.cbz""#));
+
+    let (status, _, body) = t
+        .send(
+            Request::get("/read/m.mobi")
+                .header(header::ACCEPT, "text/html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let unsupported = String::from_utf8(body).unwrap();
+    assert!(unsupported.contains(r#"href="/download/m.mobi""#));
+    assert!(unsupported.contains(r#"href="/info/m.mobi""#));
+    assert!(unsupported.contains("MOBI"));
+
+    let (status, _, body) = t
+        .send(
+            Request::get("/read/missing.epub")
+                .header(header::ACCEPT, "text/html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(String::from_utf8(body).unwrap().contains("This page does not exist"));
 
     let (_, _, body) = t.get("/pages/c.cbz").await;
     assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["count"], 2);

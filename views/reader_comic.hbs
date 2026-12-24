@@ -1,6 +1,7 @@
 <div data-controls>
   <span id="counter" class="count"></span>
   <button type="button" id="direction" class="icon-btn" title="{{t "Reading direction"}}" aria-label="{{t "Reading direction"}}"><i class="fas fa-right-left"></i></button>
+  <a href="/download/{{urlPath book.path}}" class="icon-btn" title="{{t "Download"}}" aria-label="{{t "Download"}}"><i class="fas fa-download"></i></a>
 </div>
 
 <main class="stage comic" id="stage">
@@ -31,6 +32,7 @@
     let current = 0;
     let rtl = storeGet('opdshelf:comic-rtl') === '1';
 
+    const downloadUrl = `/download/${path}`;
     const src = (n) => `/page/${path}?n=${n}`;
 
     function show(n) {
@@ -77,7 +79,18 @@
       touchX = null;
     });
 
-    img.onload = () => { status.hidden = true; };
+    img.onload = () => {
+      status.hidden = true;
+      status.classList.remove('loading-error');
+      status.removeAttribute('role');
+    };
+    img.onerror = () => {
+      ReaderSync.showError(
+        status,
+        t('Cannot open this comic: {reason}', { reason: t('the page could not be loaded') }),
+        { downloadUrl, onRetry: () => location.reload() },
+      );
+    };
     Promise.all([
       fetch(`/pages/${path}`).then((r) => {
         if (r.status === 422) throw new Error(t('the file is damaged or is not in this format'));
@@ -103,6 +116,12 @@
           opened = true;
         }));
       })
-      .catch((err) => { status.textContent = t('Cannot open this comic: {reason}', { reason: err.message }); });
+      .catch((err) => {
+        ReaderSync.showError(
+          status,
+          t('Cannot open this comic: {reason}', { reason: (err && err.message) || err }),
+          { downloadUrl, onRetry: () => location.reload() },
+        );
+      });
   })();
 </script>

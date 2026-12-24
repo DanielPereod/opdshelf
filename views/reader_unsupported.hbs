@@ -1,0 +1,15 @@
+<main class="login" id="main">
+  <div class="login-card error-page">
+    <div class="brand"><img src="/static/icon.png" alt="">OPDShelf</div>
+    <div>
+      <p class="error-code mono">415</p>
+      <h1>{{book.title}}</h1>
+      <p>{{t "This book is in {format} format and cannot be read in the browser." format=book.format}}</p>
+    </div>
+    <div class="error-actions">
+      <a class="btn btn-primary" href="/download/{{urlPath book.path}}"><i class="fas fa-download"></i>{{t "Download"}}</a>
+      <a class="btn" href="/info/{{urlPath book.path}}"><i class="fas fa-circle-info"></i>{{t "Details"}}</a>
+      <a class="btn" href="/admin"><i class="fas fa-book"></i>{{t "Go to the library"}}</a>
+    </div>
+  </div>
+</main>

@@ -1856,6 +1856,37 @@ dialog::backdrop {
   pointer-events: none;
 }
 
+.loading.loading-error {
+  pointer-events: auto;
+  z-index: 2;
+  padding: var(--sp-4);
+}
+
+.reader-error {
+  max-width: 420px;
+  padding: var(--sp-5);
+  border-radius: var(--r-lg);
+  background: var(--pane);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.reader-error-message {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reader-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
 .stage.comic {
   background: #0b0b0b;
 }

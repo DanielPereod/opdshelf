@@ -982,6 +982,27 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("That address is not a web page", "Esa dirección no es una página web"),
     ("No article was found on that page", "No se encontró ningún artículo en esa página"),
     ("The article could not be saved", "No se pudo guardar el artículo"),
+    // Bulk metadata edit
+    ("Edit metadata", "Editar metadatos"),
+    ("Edit metadata…", "Editar metadatos…"),
+    ("Keep unchanged", "Sin cambios"),
+    ("Set value", "Establecer valor"),
+    ("Clear value", "Borrar valor"),
+    ("Add tags", "Añadir etiquetas"),
+    ("Remove tags", "Quitar etiquetas"),
+    ("Replace tags", "Reemplazar etiquetas"),
+    ("Number sequentially in list order", "Numerar en orden de la lista"),
+    ("Start at", "Empezar en"),
+    ("A number such as 1 or 1.5", "Un número como 1 o 1.5"),
+    ("Choose at least one field to change", "Elige al menos un campo para cambiar"),
+    ("No books selected", "No hay libros seleccionados"),
+    ("Restore the details from the files?", "¿Restaurar los datos de los archivos?"),
+    ("Your changes to these {n} books are discarded.", "Se descartarán tus cambios en estos {n} libros."),
+    ("Updated 1 book", "1 libro actualizado"),
+    ("Updated {n} books", "{n} libros actualizados"),
+    ("Restored 1 book", "1 libro restaurado"),
+    ("Restored {n} books", "{n} libros restaurados"),
+    ("Not updated: {reason}", "No actualizados: {reason}"),
 ];
 
 #[cfg(test)]

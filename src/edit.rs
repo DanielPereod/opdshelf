@@ -6,7 +6,11 @@ use axum::response::{IntoResponse, Json, Redirect, Response};
 use axum::Form;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// One metadata save at a time: two at once of the same book could otherwise
+/// overwrite each other's edits or delete a newly uploaded cover.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 use crate::api_keys::{bad_csrf, csrf_ok};
 use crate::library::Book;
@@ -170,9 +174,6 @@ async fn apply(state: &AppState, rel: &str, form: EditForm) -> Result<(), EditEr
     } else {
         None
     };
-    // One save at a time: two at once of the same book would each take the other's cover for the
-    // old one and delete it, leaving the edit pointing at a cover that is gone
-    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one_at_a_time = ONE_AT_A_TIME.lock().await;
     let previous = store.get(rel).unwrap_or_default();
     edit.cover = match new_cover {
@@ -287,6 +288,321 @@ pub async fn api_reset(State(state): State<AppState>, Json(request): Json<BookPa
     api_form(&state, &rel).await
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum FieldOp {
+    Keep,
+    Set { value: String },
+    Clear,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum SubjectsOp {
+    Keep,
+    Add { value: String },
+    Remove { value: String },
+    Replace { value: String },
+    Clear,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct BulkEditRequest {
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub restore: bool,
+    #[serde(default)]
+    pub authors: Option<FieldOp>,
+    #[serde(default)]
+    pub series: Option<FieldOp>,
+    #[serde(default)]
+    pub series_index_start: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<FieldOp>,
+    #[serde(default)]
+    pub language: Option<FieldOp>,
+    #[serde(default)]
+    pub date: Option<FieldOp>,
+    #[serde(default)]
+    pub subjects: Option<SubjectsOp>,
+}
+
+fn valid_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let digits = |slice: &[u8]| slice.iter().all(u8::is_ascii_digit);
+    match bytes.len() {
+        4 => digits(bytes),
+        7 => digits(&bytes[0..4]) && bytes[4] == b'-' && digits(&bytes[5..7]),
+        10 => {
+            digits(&bytes[0..4])
+                && bytes[4] == b'-'
+                && digits(&bytes[5..7])
+                && bytes[7] == b'-'
+                && digits(&bytes[8..10])
+        }
+        _ => false,
+    }
+}
+
+fn valid_language(value: &str) -> bool {
+    let mut parts = value.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.all(|sub| (2..=8).contains(&sub.len()) && sub.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+fn parse_series_start(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let n: f64 = trimmed.parse().ok()?;
+    (n.is_finite() && n >= 0.0).then_some(n)
+}
+
+fn format_series_index(start: f64, offset: usize) -> String {
+    let value = start + offset as f64;
+    if value.fract() == 0.0 {
+        format!("{}", value as i64)
+    } else {
+        format!("{value:.6}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+fn dedup_tags(tags: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for tag in tags {
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+fn has_bulk_changes(request: &BulkEditRequest) -> bool {
+    if request.restore {
+        return true;
+    }
+    let field_changed = |op: &Option<FieldOp>| matches!(op, Some(FieldOp::Set { .. } | FieldOp::Clear));
+    let subjects_changed = matches!(
+        request.subjects,
+        Some(SubjectsOp::Add { .. } | SubjectsOp::Remove { .. } | SubjectsOp::Replace { .. } | SubjectsOp::Clear)
+    );
+    field_changed(&request.authors)
+        || field_changed(&request.series)
+        || field_changed(&request.publisher)
+        || field_changed(&request.language)
+        || field_changed(&request.date)
+        || subjects_changed
+}
+
+fn set_opt_string(target: &mut Option<String>, value: &str, file_value: &Option<String>) {
+    let trimmed = value.trim();
+    let original = file_value.as_deref().unwrap_or_default().trim();
+    if trimmed == original {
+        *target = None;
+    } else {
+        *target = Some(trimmed.to_string());
+    }
+}
+
+fn apply_string_op(target: &mut Option<String>, op: &Option<FieldOp>, file_value: &Option<String>) {
+    match op {
+        None | Some(FieldOp::Keep) => {}
+        Some(FieldOp::Set { value }) => set_opt_string(target, value, file_value),
+        Some(FieldOp::Clear) => set_opt_string(target, "", file_value),
+    }
+}
+
+/// Merges bulk operations into a book's existing `MetaOverride`, preserving
+/// untouched fields, `cover`, and `document`. Returns `None` when the result
+/// matches the file's own metadata and has no custom cover.
+fn merge_bulk_override(
+    previous: &MetaOverride,
+    file_meta: &BookMeta,
+    request: &BulkEditRequest,
+    series_index: Option<&str>,
+) -> Option<MetaOverride> {
+    let mut effective = file_meta.clone();
+    previous.apply(&mut effective);
+
+    let mut next = previous.clone();
+
+    match &request.authors {
+        None | Some(FieldOp::Keep) => {}
+        Some(FieldOp::Set { value }) => {
+            let authors = split_list(value, ';');
+            next.authors = (authors != file_meta.authors).then_some(authors);
+        }
+        Some(FieldOp::Clear) => {
+            let empty = Vec::new();
+            next.authors = (empty != file_meta.authors).then_some(empty);
+        }
+    }
+
+    apply_string_op(&mut next.series, &request.series, &file_meta.series);
+    match &request.series {
+        Some(FieldOp::Set { value }) if !value.trim().is_empty() => {
+            if let Some(index) = series_index {
+                set_opt_string(&mut next.series_index, index, &file_meta.series_index);
+            }
+        }
+        Some(FieldOp::Clear) => {
+            set_opt_string(&mut next.series_index, "", &file_meta.series_index);
+        }
+        _ => {}
+    }
+
+    apply_string_op(&mut next.publisher, &request.publisher, &file_meta.publisher);
+    apply_string_op(&mut next.language, &request.language, &file_meta.language);
+    apply_string_op(&mut next.date, &request.date, &file_meta.date);
+
+    match &request.subjects {
+        None | Some(SubjectsOp::Keep) => {}
+        Some(SubjectsOp::Clear) => {
+            let empty = Vec::new();
+            next.subjects = (empty != file_meta.subjects).then_some(empty);
+        }
+        Some(SubjectsOp::Replace { value }) => {
+            let subjects = dedup_tags(split_list(value, ','));
+            next.subjects = (subjects != file_meta.subjects).then_some(subjects);
+        }
+        Some(SubjectsOp::Add { value }) => {
+            let mut subjects = effective.subjects.clone();
+            let mut existing: HashSet<String> = subjects.iter().map(|s| s.to_lowercase()).collect();
+            for tag in split_list(value, ',') {
+                if existing.insert(tag.to_lowercase()) {
+                    subjects.push(tag);
+                }
+            }
+            next.subjects = (subjects != file_meta.subjects).then_some(subjects);
+        }
+        Some(SubjectsOp::Remove { value }) => {
+            let remove: HashSet<String> = split_list(value, ',').into_iter().map(|s| s.to_lowercase()).collect();
+            let subjects: Vec<String> = effective
+                .subjects
+                .into_iter()
+                .filter(|s| !remove.contains(&s.to_lowercase()))
+                .collect();
+            next.subjects = (subjects != file_meta.subjects).then_some(subjects);
+        }
+    }
+
+    let mut check = next.clone();
+    check.document = None;
+    if check == MetaOverride::default() {
+        None
+    } else {
+        Some(next)
+    }
+}
+
+/// Edits metadata (or restores file metadata) for several books in one atomic write.
+pub async fn api_bulk_edit(State(state): State<AppState>, Json(request): Json<BulkEditRequest>) -> Response {
+    if request.paths.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "empty", "No books selected");
+    }
+    if !has_bulk_changes(&request) {
+        return api_error(StatusCode::BAD_REQUEST, "empty", "Choose at least one field to change");
+    }
+
+    let mut series_start = None;
+    if !request.restore {
+        if let Some(FieldOp::Set { value }) = &request.language {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() && !valid_language(trimmed) {
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_field",
+                    "A language code such as es or en-GB",
+                );
+            }
+        }
+        if let Some(FieldOp::Set { value }) = &request.date {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() && !valid_date(trimmed) {
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_field",
+                    "A year, or a date as YYYY-MM-DD",
+                );
+            }
+        }
+        if let Some(raw_start) = &request.series_index_start {
+            if !raw_start.trim().is_empty() {
+                let Some(parsed) = parse_series_start(raw_start) else {
+                    return api_error(StatusCode::BAD_REQUEST, "invalid_field", "A number such as 1 or 1.5");
+                };
+                series_start = Some(parsed);
+            }
+        }
+    }
+
+    let mut resolved = Vec::new();
+    let mut failed = Vec::new();
+    let mut seen = HashSet::new();
+    for path in &request.paths {
+        let Some((rel, _)) = state.library.book_path(path) else {
+            failed.push(format!("{path}: not found"));
+            continue;
+        };
+        if !seen.insert(rel.clone()) {
+            continue;
+        }
+        if request.restore {
+            resolved.push((rel, None));
+        } else if let Some(file_meta) = state.library.file_meta(&rel).await {
+            resolved.push((rel, Some(file_meta)));
+        } else {
+            failed.push(format!("{path}: not found"));
+        }
+    }
+
+    let mut updated = Vec::new();
+    if !resolved.is_empty() {
+        let store = state.library.store().clone();
+        let _one_at_a_time = ONE_AT_A_TIME.lock().await;
+        let mut updates = Vec::with_capacity(resolved.len());
+        for (idx, (rel, file_meta)) in resolved.into_iter().enumerate() {
+            if request.restore {
+                updates.push((rel.clone(), None));
+            } else {
+                let file_meta = file_meta.expect("file_meta loaded for non-restore edit");
+                let previous = store.get(&rel).unwrap_or_default();
+                let seq = series_start.map(|start| format_series_index(start, idx));
+                let merged = merge_bulk_override(&previous, &file_meta, &request, seq.as_deref());
+                updates.push((rel.clone(), merged));
+            }
+            updated.push(rel);
+        }
+        if let Err(err) = store.update_batch(updates) {
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, "io", &format!("Cannot save: {err}"));
+        }
+        state.library.invalidate();
+        tracing::info!(
+            "bulk {} metadata of {} book(s)",
+            if request.restore { "restored" } else { "edited" },
+            updated.len()
+        );
+    }
+
+    let status = if updated.is_empty() && !failed.is_empty() {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::OK
+    };
+    (status, Json(json!({ "updated": updated, "failed": failed }))).into_response()
+}
+
 #[derive(Deserialize)]
 pub struct ResetForm {
     csrf: String,
@@ -369,5 +685,100 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn validates_language_date_and_series_start() {
+        assert!(valid_date("2024"));
+        assert!(valid_date("2024-05"));
+        assert!(valid_date("2024-05-12"));
+        assert!(!valid_date("24"));
+        assert!(!valid_date("2024-5-1"));
+        assert!(!valid_date("2024/05/12"));
+
+        assert!(valid_language("es"));
+        assert!(valid_language("en-GB"));
+        assert!(valid_language("zh-Hans-CN"));
+        assert!(!valid_language("e"));
+        assert!(!valid_language("english"));
+        assert!(!valid_language("en-"));
+
+        assert_eq!(parse_series_start("1"), Some(1.0));
+        assert_eq!(parse_series_start("2.5"), Some(2.5));
+        assert_eq!(parse_series_start("-1"), None);
+        assert_eq!(parse_series_start("abc"), None);
+        assert_eq!(format_series_index(1.0, 0), "1");
+        assert_eq!(format_series_index(1.0, 2), "3");
+        assert_eq!(format_series_index(1.5, 1), "2.5");
+    }
+
+    #[test]
+    fn merge_preserves_untouched_fields_cover_and_document() {
+        let file = BookMeta {
+            title: Some("File".into()),
+            authors: vec!["Orig".into()],
+            publisher: Some("Pub".into()),
+            subjects: vec!["Fantasy".into(), "Epic".into()],
+            ..Default::default()
+        };
+        let previous = MetaOverride {
+            title: Some("Custom Title".into()),
+            cover: Some("abc.png".into()),
+            document: Some("doc123".into()),
+            ..Default::default()
+        };
+        let req = BulkEditRequest {
+            series: Some(FieldOp::Set {
+                value: "Mistborn".into(),
+            }),
+            language: Some(FieldOp::Set { value: "en".into() }),
+            subjects: Some(SubjectsOp::Add {
+                value: "Sci-Fi, fantasy".into(),
+            }),
+            ..Default::default()
+        };
+        let merged = merge_bulk_override(&previous, &file, &req, Some("2")).unwrap();
+        assert_eq!(merged.title.as_deref(), Some("Custom Title"));
+        assert_eq!(merged.cover.as_deref(), Some("abc.png"));
+        assert_eq!(merged.document.as_deref(), Some("doc123"));
+        assert_eq!(merged.series.as_deref(), Some("Mistborn"));
+        assert_eq!(merged.series_index.as_deref(), Some("2"));
+        assert_eq!(merged.language.as_deref(), Some("en"));
+        assert_eq!(merged.authors, None);
+        assert_eq!(merged.publisher, None);
+        assert_eq!(
+            merged.subjects,
+            Some(vec!["Fantasy".into(), "Epic".into(), "Sci-Fi".into()])
+        );
+    }
+
+    #[test]
+    fn merge_subjects_remove_replace_clear_and_sparse_cleanup() {
+        let file = BookMeta {
+            subjects: vec!["Fantasy".into(), "Epic".into()],
+            series: Some("Old".into()),
+            series_index: Some("1".into()),
+            ..Default::default()
+        };
+        let previous = MetaOverride {
+            subjects: Some(vec!["Fantasy".into(), "Epic".into(), "Typo".into()]),
+            document: Some("doc1".into()),
+            ..Default::default()
+        };
+        // Removing "typo" brings subjects back to file_meta.subjects -> whole override becomes None
+        let remove_req = BulkEditRequest {
+            subjects: Some(SubjectsOp::Remove { value: "typo".into() }),
+            ..Default::default()
+        };
+        assert_eq!(merge_bulk_override(&previous, &file, &remove_req, None), None);
+
+        // Clearing series also clears series_index
+        let clear_series = BulkEditRequest {
+            series: Some(FieldOp::Clear),
+            ..Default::default()
+        };
+        let cleared = merge_bulk_override(&MetaOverride::default(), &file, &clear_series, None).unwrap();
+        assert_eq!(cleared.series.as_deref(), Some(""));
+        assert_eq!(cleared.series_index.as_deref(), Some(""));
     }
 }

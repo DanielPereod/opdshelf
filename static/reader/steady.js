@@ -142,15 +142,29 @@
       return cfi;
     };
     rendition.on('relocated', (location) => {
-      if ((moving || !anchor) && location && location.start) anchor = pageStart(location.start.cfi);
+      if (location && location.start) {
+        if (manager && !manager.isPaginated) {
+          anchor = location.start.cfi;
+        } else if (moving || !anchor) {
+          anchor = pageStart(location.start.cfi);
+        }
+      }
       moving = false;
     });
+    const restoreScroll = (scroller, savedTop, savedMax) => {
+      const newMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      scroller.scrollTop = savedMax > 0 && newMax > 0
+        ? Math.min(newMax, Math.round((savedTop / savedMax) * newMax))
+        : Math.min(newMax, savedTop);
+    };
     // Shows the page with the anchor in it, at once (rendition.display would
     // only do it in the next frame, after one with another page). False when
     // the anchor is not in the chapter on screen
     const keep = (report) => {
       const view = single();
-      if (!view || moving || rendition.displaying || !exact(anchor)) return false;
+      if (!view || moving || rendition.displaying) return false;
+      if (!manager.isPaginated) return true;
+      if (!exact(anchor)) return false;
       try {
         if (new ePub.CFI(anchor).spinePos !== view.section.index) return false;
         const scroller = manager.container;
@@ -177,6 +191,9 @@
         const size = this.stage.size(width, height);
         if (!size.width || !size.height) return undefined;
         if (this._stageSize && this._stageSize.width === size.width && this._stageSize.height === size.height) return undefined;
+        const scroller = this.container;
+        const savedTop = scroller ? scroller.scrollTop : 0;
+        const savedMax = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0;
         const w = window.innerWidth;
         const h = window.innerHeight;
         this.winBounds = { top: 0, left: 0, right: w, bottom: h, width: w, height: h };
@@ -188,6 +205,11 @@
         this.updateLayout();
         rendition.emit('resized', { width: size.width, height: size.height }, epubcfi);
         if (exact(epubcfi)) anchor = epubcfi;
+        if (!this.isPaginated && !exact(epubcfi) && scroller) {
+          restoreScroll(scroller, savedTop, savedMax);
+          rendition.reportLocation();
+          return undefined;
+        }
         if (keep(true)) return undefined;
         const goal = anchor || (rendition.location && rendition.location.start && rendition.location.start.cfi);
         if (goal && !moving) display(goal).catch(() => { });
@@ -201,8 +223,20 @@
       relayout() {
         const view = single();
         if (!view) return;
+        if (!manager.isPaginated) {
+          const scroller = manager.container;
+          const savedTop = scroller.scrollTop;
+          const savedMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+          view.setLayout(manager.layout);
+          restoreScroll(scroller, savedTop, savedMax);
+          rendition.reportLocation();
+          return;
+        }
         view.setLayout(manager.layout);
         keep(true);
+      },
+      anchor() {
+        return anchor;
       },
     };
   }

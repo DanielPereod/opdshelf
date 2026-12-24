@@ -1537,6 +1537,19 @@ dialog::backdrop {
   --ink: var(--fg);
 }
 
+.reader[data-paper="sepia"] {
+  --page: #f4ecd8;
+  --ink: #3b2f1e;
+  --pane: #efe4cb;
+  --fg: #3b2f1e;
+  --muted: #5c4b32;
+  --line: #d9cab0;
+  --line-strong: #c5b290;
+  --line-input: #b59f79;
+  --hover: #e5d6b6;
+  --soft: #dfd0ae;
+}
+
 .reader[data-paper="gray"] {
   --page: #e9e9e9;
   --ink: #1e1e1e;
@@ -1687,6 +1700,100 @@ dialog::backdrop {
 
 .reader-foot input[type="range"] {
   flex: 1;
+  accent-color: var(--fg);
+}
+
+.reader-foot input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.goto-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.progress-btn {
+  min-width: 4ch;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+  text-align: right;
+  font-family: inherit;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.progress-btn:not(:disabled):hover,
+.progress-btn[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.progress-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.goto-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(240px, calc(100vw - 24px));
+  padding: var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--pane);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.goto-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.goto-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.goto-row {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.goto-row .input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+}
+
+.goto-row .input.is-invalid {
+  border-color: var(--danger, #c62828);
+}
+
+.goto-row .btn {
+  height: var(--control);
+  flex-shrink: 0;
+}
+
+.goto-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.stage[data-layout="scroll"] .page-turn {
+  display: none;
+}
+
+.stage[data-layout="scroll"] .epub-container {
+  overflow-x: hidden !important;
 }
 
 .page-turn {
@@ -1737,6 +1844,10 @@ dialog::backdrop {
 
 .swatch.light {
   background: #ffffff;
+}
+
+.swatch.sepia {
+  background: #ead8b1;
 }
 
 .swatch.gray {
@@ -1906,8 +2017,16 @@ dialog::backdrop {
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
 }
 
-/* PDF pages are pictures of white paper: the gray and dark page colours tint
-   them too, so the choice does something besides the margins */
+/* PDF pages are pictures of white paper: the sepia, gray and dark page colours
+   tint them too, so the choice does something besides the margins */
+.reader[data-paper="sepia"] .pdf-page {
+  background: #f4ecd8;
+}
+
+.reader[data-paper="sepia"] .pdf-page canvas {
+  filter: sepia(0.28) brightness(0.96);
+}
+
 .reader[data-paper="gray"] .pdf-page {
   background: #e9e9e9;
 }
@@ -4639,6 +4758,10 @@ g.hl-note-mark line {
 
   .epub-viewer {
     inset: 8px calc(32px + var(--page-margin, 4%) / 2);
+  }
+
+  .stage[data-layout="scroll"] .epub-viewer {
+    inset: 8px calc(12px + var(--page-margin, 4%) / 2);
   }
 
   .page-turn {

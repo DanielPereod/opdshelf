@@ -14,6 +14,9 @@ env:
   IMAGE: koalilla/opds-server
 
 jobs:
+  changes:
+    uses: ./.github/workflows/release-scope.yml
+
   apps:
     if: github.ref == 'refs/heads/main'
     permissions:
@@ -25,6 +28,8 @@ jobs:
   # Tagged only from a commit whose CI passed. The images build meanwhile
   # and are pushed by digest only, so nothing is published before it passes
   ci:
+    needs: changes
+    if: needs.changes.outputs.koreader_only != 'true'
     outputs:
       version: ${{ steps.version.outputs.name }}
     runs-on: ubuntu-latest
@@ -43,6 +48,8 @@ jobs:
   # Each architecture builds on a runner of its own kind: arm64 under QEMU
   # took about six times as long as amd64
   build:
+    needs: changes
+    if: needs.changes.outputs.koreader_only != 'true'
     strategy:
       fail-fast: true
       matrix:

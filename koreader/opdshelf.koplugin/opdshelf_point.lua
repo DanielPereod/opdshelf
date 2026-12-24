@@ -1,8 +1,9 @@
 --[[--
 The last point set by hand ("Set as last position"), drawn on the page as a
-bar before its first word with a small flag at its top, so it is never taken
-for a highlight. It stays until another point replaces it, here or on any
-other device, like in the web reader and the Android app.
+bar before its first word and a line under it, with an arrow in the margin of
+that line to find it at a glance. It is never taken for a highlight. It stays
+until another point replaces it, here or on any other device, like in the web
+reader and the Android app.
 
 It is drawn over the page by the reader's view, and is not a highlight of
 KOReader: it is not saved in the book's highlights or sent as one.
@@ -11,17 +12,26 @@ KOReader: it is not saved in the book's highlights or sent as one.
 local Point = {}
 Point.__index = Point
 
---- Where to draw, from the screen box of the point's first word and the
--- width of the bar: { bar = {x, y, w, h}, head = {x, y, w, h} }, or nil.
-function Point.layout(box, bar_w)
+--- Compute marker rectangles in screen pixels for the first word of the selection.
+-- Returns nil for empty lines and omits the arrow when the left margin is too narrow.
+function Point.layout(box, line_width, margin)
     if type(box) ~= "table" or not box.h or box.h <= 0 then return nil end
-    local gap = math.max(1, math.floor(bar_w / 2 + 0.5))
-    local x = math.max(0, box.x - gap - bar_w)
-    local head = bar_w * 3
+    local bar_left = math.max(0, box.x - 1 - line_width)
+    local arrow_right = math.min(margin or 0, bar_left) - line_width
+    local arrow_width = math.min(math.floor(box.h / 2), arrow_right)
+    local arrow
+    if arrow_width >= 2 * line_width then
+        arrow = {
+            x = arrow_right - arrow_width,
+            y = box.y + math.floor(box.h / 2) - arrow_width,
+            w = arrow_width,
+            h = arrow_width * 2,
+        }
+    end
     return {
-        bar = { x = x, y = box.y, w = bar_w, h = box.h },
-        -- A flag at the top of the bar, into the margin: it never covers the text
-        head = { x = math.max(0, x + bar_w - head), y = box.y, w = head, h = math.min(head, box.h) },
+        bar = { x = bar_left, y = box.y, w = line_width, h = box.h },
+        foot = { x = bar_left, y = box.y + box.h - line_width, w = box.x + (box.w or 0) - bar_left, h = line_width },
+        arrow = arrow,
     }
 end
 
@@ -49,16 +59,25 @@ function Point:box()
     return boxes[1]
 end
 
-function Point:paintTo(bb, x, y)
+--- Paint the visible point over the reader view without changing book annotations.
+function Point:paintTo(buffer, offset_left, offset_top)
     local box = self:box()
     if not box then return end
     local Screen = require("device").screen
     local Blitbuffer = require("ffi/blitbuffer")
-    local spot = Point.layout(box, math.max(2, Screen:scaleBySize(3)))
+    local document = self.plugin.ui.document
+    local success, margins = pcall(document.getPageMargins, document)
+    local margin = success and type(margins) == "table" and margins.left or 0
+    local spot = Point.layout(box, math.max(2, Screen:scaleBySize(2)), margin)
     if not spot then return end
-    local bar, head = spot.bar, spot.head
-    bb:paintRect(x + bar.x, y + bar.y, bar.w, bar.h, Blitbuffer.COLOR_BLACK)
-    bb:paintRect(x + head.x, y + head.y, head.w, head.h, Blitbuffer.COLOR_BLACK)
+    for _, rectangle in ipairs({ spot.bar, spot.foot }) do
+        buffer:paintRect(offset_left + rectangle.x, offset_top + rectangle.y, rectangle.w, rectangle.h, Blitbuffer.COLOR_BLACK)
+    end
+    local arrow = spot.arrow
+    if not arrow then return end
+    for column = 0, arrow.w - 1 do
+        buffer:paintRect(offset_left + arrow.x + column, offset_top + arrow.y + column, 1, arrow.h - 2 * column, Blitbuffer.COLOR_BLACK)
+    end
 end
 
 return Point

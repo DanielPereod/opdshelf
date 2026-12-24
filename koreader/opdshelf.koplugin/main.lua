@@ -8,8 +8,8 @@ OPDShelf for KOReader.
 - Resolves conflicts: a device that is further ahead can move the book there
   by itself, one that is behind asks, and when two devices both read since
   they last agreed (for example one of them offline) it lets you choose.
-- "Set as last position" in the text selection menu sends the exact
-  sentence, so every device opens the book right there.
+- "Set as last position" when holding a word or selecting text sends the
+  exact place, so every device opens the book right there.
 - Highlights and notes sync with the web reader and the Android app, live
   while the book is open: made, changed or deleted on any device.
 - A library browser for the server's OPDS catalog, with covers as a list or
@@ -84,10 +84,10 @@ end
 
 -- Set when the home screen is asked for from a book, to show it in the file browser that follows
 local home_requested = false
--- Updates are looked for once each time KOReader starts
+-- Updates are looked for once each time KOReader starts, when there is a connection
 local update_checked = false
 -- Seconds after starting before looking for an update
-local UPDATE_DELAY = 10
+local UPDATE_DELAY_SECONDS = 10
 -- After "Later", KOReader's starts do not ask again for this long (the menu still does)
 local UPDATE_SNOOZE = 3 * 24 * 3600
 
@@ -112,28 +112,13 @@ function OPDShelf:init()
     end
     if not self.ui.document then
         self:patchFileManager()
-        -- The file browser: the home screen opens over it at start and after closing
-        -- a book, like a launcher
-        UIManager:nextTick(function()
-            local wanted = home_requested or self:launcherEnabled()
-            home_requested = false
-            if self.ui.file_chooser and wanted then
-                self:showHome()
-            end
-        end)
         if not update_checked then
-            update_checked = true
-            UIManager:scheduleIn(UPDATE_DELAY, function()
-                -- A background check must never take KOReader down
-                if NetworkMgr:isOnline() then
-                    local ok, err = pcall(self.checkForUpdate, self, false)
-                    if not ok then logger.warn("OPDShelf: update check failed:", err) end
-                end
-            end)
+            UIManager:scheduleIn(UPDATE_DELAY_SECONDS, function() self:autoCheckForUpdate() end)
         end
     end
     if self.ui.highlight and self.ui.document then
-        self.ui.highlight:addToHighlightDialog("12_opdshelf_last_position", function(highlight)
+        -- KOReader orders selection actions by their key.
+        self.ui.highlight:addToHighlightDialog("00_opdshelf_last_position", function(highlight)
             return {
                 text = _("Set as last position"),
                 show_in_highlight_dialog_func = function()
@@ -146,7 +131,50 @@ function OPDShelf:init()
                 end,
             }
         end)
+        -- Holding a single word opens the dictionary instead of that menu
+        if self.ui.dictionary and self.ui.dictionary.addToDictButtons then
+            self.ui.dictionary:addToDictButtons({
+                id = "opdshelf_last_position",
+                text = _("Set as last position"),
+                conditional = true, -- a row of its own, whatever buttons were chosen
+                show_func = function(popup) return self:popupSelection(popup) ~= nil end,
+                callback = function(popup) self:setFromPopup(popup) end,
+            })
+        end
     end
+end
+
+--- Return the original reflowable book selection, or nil for a separate lookup.
+function OPDShelf:popupSelection(popup)
+    local selected = popup and popup.highlight and popup.highlight.selected_text
+    if not self:hasBook() or self.ui.document.info.has_pages then return nil end
+    if not selected or type(selected.pos0) ~= "string" then return nil end
+    return selected
+end
+
+--- Capture the selection before the dictionary clears it.
+function OPDShelf:setFromPopup(popup)
+    local selected = self:popupSelection(popup)
+    popup:onClose()
+    self:setLastPosition(selected)
+end
+
+--- Add a dictionary action on KOReader versions without addToDictButtons.
+function OPDShelf:onDictButtonsReady(popup, buttons)
+    if not self:popupSelection(popup) then return end
+    table.insert(buttons, 1, { {
+        id = "opdshelf_last_position",
+        text = _("Set as last position"),
+        callback = function() self:setFromPopup(popup) end,
+    } })
+end
+
+--- Open Home before the first file browser repaint, including after closing a book.
+function OPDShelf:onShow()
+    if self.ui.document or not self.ui.file_chooser then return end
+    local wanted = home_requested or self:launcherEnabled()
+    home_requested = false
+    if wanted then self:showHome() end
 end
 
 function OPDShelf:onDispatcherRegisterActions()
@@ -158,6 +186,9 @@ function OPDShelf:onDispatcherRegisterActions()
     })
     Dispatcher:registerAction("opdshelf_sync", {
         category = "none", event = "OPDShelfSync", title = _("OPDShelf: sync this book now"), reader = true,
+    })
+    Dispatcher:registerAction("opdshelf_point", {
+        category = "none", event = "OPDShelfPoint", title = _("OPDShelf: go to the last position set"), reader = true,
     })
 end
 
@@ -690,14 +721,13 @@ function OPDShelf:flush(interactive)
     local pending = self.state:readSetting("pending") or {}
     if next(pending) == nil then return false end
     self.flushing = true
-    local sent, failed, rejected, answer, why = 0, false, false, nil, nil
+    local failed, rejected, answer, why = false, false, nil, nil
     for document, item in pairs(pending) do
         item.sent_at = os.time()
         local code, body = self.client:putProgress(document, item)
         -- Only an answer from OPDShelf (JSON) counts as sent: a portal or proxy may answer 200 with a page
         if code == 200 and type(body) == "table" then
             pending[document] = nil
-            sent = sent + 1
             self:noteServerTime(body)
             if document == self.document then answer = body end
         elseif code == 401 then
@@ -741,8 +771,9 @@ function OPDShelf:flush(interactive)
         })
     elseif interactive and failed then
         UIManager:show(InfoMessage:new{ text = _("Cannot reach the server. It will be sent later."), timeout = 3 })
-    elseif interactive and sent > 0 then
-        UIManager:show(InfoMessage:new{ text = _("Last position set. Other devices will open the book here."), timeout = 3 })
+    elseif interactive and answer and answer.accepted == true then
+        -- A line at the top, so the page and the mark stay in sight
+        Notification:notify(_("Last position set. Other devices will open the book here."), Notification.SOURCE_ALWAYS_SHOW)
     end
     return handled
 end
@@ -805,8 +836,30 @@ function OPDShelf:setLastPosition(selected)
         self:setMark(xp)
         self:setPoint(xp)
         self:closePrompt()
+        -- The mark is seen at once: sending it may take a while and nothing is painted meanwhile
+        if UIManager.forceRePaint then UIManager:forceRePaint() end
         self:push{ force = true, now = true, manual = true, context = context, interactive = true }
     end)
+end
+
+--- Whether this book still contains the last manually saved position.
+function OPDShelf:hasPoint()
+    return self:hasBook() and not self.ui.document.info.has_pages and self:validXPointer(self.point)
+end
+
+--- Jump to the last manual point and preserve KOReader's back navigation.
+function OPDShelf:onOPDShelfPoint()
+    if not self:hasBook() then return end
+    if not self:hasPoint() then
+        UIManager:show(InfoMessage:new{
+            text = _("No last position set in this book. Hold a word and choose Set as last position."),
+            timeout = 4,
+        })
+        return true
+    end
+    if self.ui.link and self.ui.link.addCurrentLocationToStack then self.ui.link:addCurrentLocationToStack() end
+    self.ui:handleEvent(Event:new("GotoXPointer", self.point))
+    return true
 end
 
 -- The last point set by hand, drawn on the page until another one replaces it
@@ -1167,6 +1220,7 @@ function OPDShelf:onNetworkConnected()
             self:pullNotes()
             self:startStream()
         end
+        self:autoCheckForUpdate()
     end)
 end
 
@@ -1469,7 +1523,8 @@ function OPDShelf:showHome()
         self.ui:onHome()
         return
     end
-    local Home = require("opdshelf_home")
+    local kindle = (Device.isKindle and Device:isKindle()) or (Device.isEmulator and Device:isEmulator())
+    local Home = require(kindle and "opdshelf_kindle" or "opdshelf_home")
     self.home = Home:new{ plugin = self }
     self.home:show()
 end
@@ -1626,7 +1681,8 @@ function OPDShelf:installedVersion()
     return Update.localVersion(self:pluginDir())
 end
 
---- Asks the server for a newer plugin and offers it. `interactive` says when there is none.
+--- Offer a newer plugin. Interactive checks also report errors and the up-to-date state.
+-- Returns true after receiving a version, so a failed background check can be retried.
 function OPDShelf:checkForUpdate(interactive)
     local function say(text)
         if interactive then UIManager:show(InfoMessage:new{ text = text, timeout = 4 }) end
@@ -1644,11 +1700,12 @@ function OPDShelf:checkForUpdate(interactive)
         return say(T(_("Cannot look for updates: %1"), err))
     end
     if latest <= current then
-        return say(_("OPDShelf is up to date."))
+        say(_("OPDShelf is up to date."))
+        return true
     end
     local snoozed = tonumber(self.state:readSetting("update_snoozed_at"))
     if not interactive and snoozed and os.time() - snoozed >= 0 and os.time() - snoozed < UPDATE_SNOOZE then
-        return
+        return true
     end
     UIManager:show(ConfirmBox:new{
         text = T(_("A new version of OPDShelf is available (%1). Update now?"), Update.describe(latest)),
@@ -1660,6 +1717,15 @@ function OPDShelf:checkForUpdate(interactive)
             self.state:flush()
         end,
     })
+    return true
+end
+
+--- Check once per session from the active file browser, retrying on reconnection.
+function OPDShelf:autoCheckForUpdate()
+    if update_checked or OPDShelf.instance ~= self or self.ui.document or not NetworkMgr:isOnline() then return end
+    local success, result = pcall(self.checkForUpdate, self, false)
+    if not success then logger.warn("OPDShelf: update check failed:", result) end
+    update_checked = success and result == true
 end
 
 function OPDShelf:installUpdate()
@@ -1786,6 +1852,11 @@ function OPDShelf:bookItems()
             text = _("Go to where another device left it"),
             enabled_func = function() return self:ready() end,
             callback = function() self:showPositions() end,
+        },
+        {
+            text = _("Go to the last position set"),
+            enabled_func = function() return self:hasPoint() end,
+            callback = function() self:onOPDShelfPoint() end,
         },
         {
             text = _("Highlights and notes"),

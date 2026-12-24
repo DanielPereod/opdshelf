@@ -2,7 +2,7 @@
 
 The web reader saves where you are on the server, so a book opens at the same place in any browser. While offline it keeps reading from a local copy and sends the position when the connection is back. Positions are stored in `DATA_DIR/progress.json`.
 
-A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence. The web reader, the Android app and KOReader mark that point on the page with a bar before its first word and a pin beside it (unlike a highlight), until another point replaces it, however far you read on.
+A page number means a different place on every screen size, so EPUB positions point to a place in the text instead. To pin the exact sentence you stopped at, select it in the EPUB reader and choose **Set as last position**; other devices open the book on that sentence. The web reader and Android app mark the first word with a bar and a pin. KOReader underlines the word and adds a bar beside it and an arrow in the margin when space allows. The mark stays until you set another one, even if you keep reading.
 
 Which position wins:
 - The most recent one, by when it was read (not when it reached the server), so a position saved offline earlier does not replace newer reading done elsewhere.
@@ -29,7 +29,7 @@ A highlight is stored with KOReader's xpointers of its start and end, the text, 
 
 ## Reading statistics
 
-**Statistics** in the web panel shows the time read today and on each of the last 30 days, the streak of days in a row with some reading, the books finished per month and the most read books. KOReader's home screen shows today's minutes and the streak in its header.
+**Statistics** in the web panel shows the time read today and on each of the last 30 days, the streak of days in a row with some reading, the books finished per month and the most read books. On Kindle, open **Statistics** in the bottom bar to see reading time, the current streak and finished books. Other KOReader devices show today's minutes and the streak in the home screen header.
 
 They are worked out from the positions the devices send: the time between two page turns of the same device in the same book counts as reading, unless it is over 10 minutes, which starts a new session. A book counts as finished at 99 %, or when it is marked as read in the panel or as finished in the Android app (and no longer once it is marked as unread). Days follow the server's time zone (`TZ`). Only a daily summary is kept, in `DATA_DIR/stats.json`; on the first start it is filled from the positions already saved. Reading done offline counts only once its positions reach the server one by one, so pages read in KOReader without a connection are not counted.
 
@@ -55,11 +55,25 @@ Install the OPDShelf plugin from [`koreader/opdshelf.koplugin`](../koreader/opds
 | Both devices read since they last synced (for example one offline) | It shows both positions and lets you choose; the one you keep becomes the latest everywhere |
 | A sentence was set as last position on another device | It offers to go there, highlights it for a moment and marks the point on the page until another one replaces it |
 
-**Set as last position**: select some text and choose it in the selection menu. Other devices open the book on that sentence. **Go to where another device left it** lists the latest position of each device, to jump back to any of them.
+In an EPUB, hold a word or select a passage and choose **Set as last position**. To return to it later, use **Tools → OPDShelf → This book → Go to the last position set** or assign the action to a gesture. KOReader's **Go back to previous location** takes you back to the page you came from. **Go to where another device left it** lists each device's latest position.
+
+**Plugin updates.** A versioned copy checks for updates from the file browser. If the device starts offline, the check runs when it connects. For a manual check, choose **Tools → OPDShelf → Status and updates → Check for updates**. Restart KOReader after installation.
 
 **Library.** **Tools → OPDShelf → Library** (also a gesture action) browses the server's catalog with covers, as a list or a grid, by recent books, folders, authors and series, with search. Tap a book for its cover, series, subjects and description, and to download it or download and read it; a long press downloads it straight away. Downloaded books are marked, with how far they were read. Books go to the download folder chosen in the menu. Downloads run in the background, so the screen keeps refreshing on e-ink devices such as Kindle and a tap on the message cancels them.
 
-**Home screen.** Once installed, OPDShelf works as KOReader's launcher: its home screen opens when KOReader starts and after closing a book, and the file browser's home button goes back to it. The header has the menu, the time, Wi-Fi and battery (tap them for KOReader's own menu: frontlight, Wi-Fi, device and screen settings) and three tiles: minutes read today on every device, the streak of days in a row and the number of books in the library. Below it you find the book to continue, with its cover, progress, the time since it was last read and, when another device read further, where that one is; then **Started**, the books started here or on other devices and not finished, the most recently read first (books not on the device carry a download mark and open their details to download them; **See all** lists them all); then the newest books on the server. In landscape the card and the newest books sit beside Started. A tab bar at the bottom leads to Home, Library, Search, Files and More, a menu with KOReader's file browser, history, favorites, collections, file search and top menu, and the plugin's settings. Pull down to refresh; swipe down from the top edge for KOReader's menu. Without a connection it shows what it last saw from the server. Opening a book is not reading it: the time shown is when its position last changed. Turn it off with **Tools → OPDShelf → Show the home screen at start**, or choose another screen in **File browser → Settings → Start with**. It can also be opened from **Tools → OPDShelf → Home** or with a gesture action.
+**Home screen.** OPDShelf opens at startup and after closing a book. Pull down to refresh or swipe down from the top edge for KOReader's menu. The file browser's home button returns to OPDShelf. To change the startup screen, use **Tools → OPDShelf → Settings → Show the home screen at start** or **File browser → Settings → Start with**.
+
+On Kindle and in the KOReader emulator, tap the current book at the top to resume reading. The progress bar shows where you left off and indicates when another device is further ahead. Use the bottom bar to switch sections.
+
+- **Home** shows **In progress**, **New**, **Series** and **Articles**. The button at the right switches between covers and a list. Swipe horizontally to change pages.
+- **My library** includes books on the device and on the server. Filter by download status, author or series, or tap the magnifying glass to search.
+- **Folders** groups books by their top-level folder. Open a group to review its contents and confirm a download of the missing books. Cancelling a download stops the remaining queue.
+- **Statistics** shows the last 30 days of reading and recently finished books.
+- The menu at the bottom right opens the file browser, KOReader controls, OPDShelf settings and update status.
+
+The last catalog is cached separately from account settings for offline browsing. The catalog belongs to the configured server and username. The shelf remembers grid and list preferences independently for Home and My library.
+
+On other KOReader devices the home screen shows the clock, Wi-Fi, battery and reading statistics above the current book, **Started** and the newest books. Use the bottom tabs for Home, Library, Search, Files and More. **See all** lists all started books.
 
 The plugin's texts follow KOReader's language; it includes Spanish.
 

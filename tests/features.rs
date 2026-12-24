@@ -637,3 +637,62 @@ async fn series_from_edits_in_volume_order() {
     let edit = t.text("/admin/edit/Ultimo.txt").await;
     assert!(edit.contains(r#"name="series_index" id="f-series-index" value="10""#));
 }
+
+#[tokio::test]
+async fn book_rows_include_subjects_language_publisher_and_inspector_links() {
+    let t = app_with(&[]);
+    std::fs::write(t.books().join("Rich.txt"), b"x").unwrap();
+    std::fs::write(t.books().join("Bare.txt"), b"y").unwrap();
+    let csrf = t.csrf().await;
+    let (status, _, _) = t
+        .multipart(
+            "/admin/edit",
+            &[
+                ("csrf", csrf.as_str()),
+                ("path", "Rich.txt"),
+                ("title", "The Hobbit"),
+                ("authors", "J.R.R. Tolkien"),
+                ("language", "en"),
+                ("publisher", "Allen & Unwin"),
+                ("subjects", "Fantasy, Adventure"),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+
+    // /admin booksData JSON includes non-empty fields and omits empty ones
+    let admin = t.text("/admin").await;
+    let marker = r#"<script type="application/json" id="booksData">"#;
+    let start = admin.find(marker).unwrap() + marker.len();
+    let end = admin[start..].find("</script>").unwrap() + start;
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&admin[start..end]).unwrap();
+    let rich = rows.iter().find(|r| r["path"] == "Rich.txt").unwrap();
+    let bare = rows.iter().find(|r| r["path"] == "Bare.txt").unwrap();
+    assert_eq!(rich["language"], "en");
+    assert_eq!(rich["publisher"], "Allen & Unwin");
+    assert_eq!(rich["subjects"], json!(["Fantasy", "Adventure"]));
+    assert!(bare.get("language").is_none());
+    assert!(bare.get("publisher").is_none());
+    assert!(bare.get("subjects").is_none());
+
+    // /api/books/rows uses the same book_row() payload
+    let (status, _, body) = t
+        .post_json("/api/books/rows", r#"{"paths":["Rich.txt","Bare.txt"]}"#)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let api_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let api_rows = api_json["books"].as_array().unwrap();
+    let api_rich = api_rows.iter().find(|r| r["path"] == "Rich.txt").unwrap();
+    let api_bare = api_rows.iter().find(|r| r["path"] == "Bare.txt").unwrap();
+    assert_eq!(api_rich["language"], "en");
+    assert_eq!(api_rich["publisher"], "Allen & Unwin");
+    assert_eq!(api_rich["subjects"], json!(["Fantasy", "Adventure"]));
+    assert!(api_bare.get("subjects").is_none());
+
+    // Book Inspector renders clickable data-goto="subject" and data-goto="lang" buttons
+    let panel = t.text("/info/Rich.txt?panel=1").await;
+    assert!(panel.contains(r#"data-goto="subject" data-value="Fantasy""#));
+    assert!(panel.contains(r#"data-goto="subject" data-value="Adventure""#));
+    assert!(panel.contains(r#"data-goto="lang" data-value="en""#));
+}

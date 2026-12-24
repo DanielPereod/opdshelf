@@ -982,6 +982,16 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("That address is not a web page", "Esa dirección no es una página web"),
     ("No article was found on that page", "No se encontró ningún artículo en esa página"),
     ("The article could not be saved", "No se pudo guardar el artículo"),
+    // Empty library onboarding and Connect apps shortcut
+    ("Connect apps", "Conectar apps"),
+    ("Add your first books and connect your reading apps to get started.", "Añade tus primeros libros y conecta tus apps de lectura para empezar."),
+    ("Add your books", "Añade tus libros"),
+    ("Books added to the books folder show up here automatically.", "Los libros que pongas en la carpeta de libros aparecerán aquí automáticamente."),
+    ("Connect your reading apps", "Conecta tus apps de lectura"),
+    ("Add this OPDS catalog in KOReader, Moon+ Reader, Thorium, Panels or any OPDS app.", "Añade este catálogo OPDS en KOReader, Moon+ Reader, Thorium, Panels o cualquier app OPDS."),
+    ("Download KOReader plugin", "Descargar el plugin de KOReader"),
+    ("Pre-configured with this server and your account.", "Viene configurado con este servidor y tu cuenta."),
+    ("Android app, QR code and manual setup", "App de Android, código QR y configuración manual"),
 ];
 
 #[cfg(test)]

@@ -982,6 +982,13 @@ pub const SPANISH: &[(&str, &str)] = &[
     ("That address is not a web page", "Esa dirección no es una página web"),
     ("No article was found on that page", "No se encontró ningún artículo en esa página"),
     ("The article could not be saved", "No se pudo guardar el artículo"),
+    // Reader error recovery and unsupported format page
+    ("Retry", "Reintentar"),
+    ("the page could not be loaded", "no se pudo cargar la página"),
+    (
+        "This book is in {format} format and cannot be read in the browser.",
+        "Este libro está en formato {format} y no se puede leer en el navegador.",
+    ),
 ];
 
 #[cfg(test)]

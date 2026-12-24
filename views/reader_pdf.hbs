@@ -40,12 +40,12 @@
 
 <script src="/static/app/notes.js?v={{v}}"></script>
 <script src="/static/reader/tools.js?v={{v}}"></script>
-<div id="pdfData" hidden data-url="/download/{{urlPath book.path}}?inline=1" data-key="{{book.path}}" data-document="{{document}}"></div>
+<div id="pdfData" hidden data-url="/download/{{urlPath book.path}}?inline=1" data-download="/download/{{urlPath book.path}}" data-key="{{book.path}}" data-document="{{document}}"></div>
 <script type="module">
   import * as pdfjsLib from '/static/vendor/pdfjs/pdf.min.mjs';
   pdfjsLib.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.mjs';
 
-  const { url, key, document: documentId } = document.getElementById('pdfData').dataset;
+  const { url, download, key, document: documentId } = document.getElementById('pdfData').dataset;
   const legacyKey = 'opdshelf:pdf:' + key;
   const sync = ReaderSync.create(documentId);
   const container = document.getElementById('pages');
@@ -62,8 +62,14 @@
   try {
     pdf = await pdfjsLib.getDocument({ url, isEvalSupported: false }).promise;
   } catch (err) {
-    const reason = err && err.name === 'InvalidPDFException' ? t('the file is damaged or is not in this format') : err.message;
-    document.getElementById('status').textContent = t('Cannot open this PDF: {reason}', { reason });
+    const reason = err && err.name === 'InvalidPDFException'
+      ? t('the file is damaged or is not in this format')
+      : (err && err.message) || err;
+    ReaderSync.showError(
+      document.getElementById('status'),
+      t('Cannot open this PDF: {reason}', { reason }),
+      { downloadUrl: download, onRetry: () => location.reload() },
+    );
     throw err;
   }
 

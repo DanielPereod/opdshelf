@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::library::Book;
-use crate::web::{book_json, page_with_layout, AppState};
+use crate::web::{book_json, page as render_page, page_with_layout, AppState};
 use crate::{archive, metadata, paths};
 
 const MAX_TEXT_BYTES: u64 = 10 * 1024 * 1024;
@@ -19,7 +19,15 @@ pub async fn read(State(state): State<AppState>, headers: HeaderMap, Path(path):
         return StatusCode::NOT_FOUND.into_response();
     };
     if !book.readable {
-        return (StatusCode::NOT_FOUND, "This format cannot be read in the browser").into_response();
+        let mut response = render_page(
+            &state,
+            &headers,
+            "reader_unsupported",
+            &book.title,
+            json!({ "book": book_json(&book) }),
+        );
+        *response.status_mut() = StatusCode::UNSUPPORTED_MEDIA_TYPE;
+        return response;
     }
     let Some((_, file)) = state.library.book_path(&book.path) else {
         return StatusCode::NOT_FOUND.into_response();

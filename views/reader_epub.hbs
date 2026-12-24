@@ -5,6 +5,7 @@
   <button type="button" id="smaller" class="icon-btn" title="{{t "Smaller text"}}" aria-label="{{t "Smaller text"}}"><i class="fas fa-minus"></i></button>
   <button type="button" id="larger" class="icon-btn" title="{{t "Larger text"}}" aria-label="{{t "Larger text"}}"><i class="fas fa-plus"></i></button>
   <button type="button" id="notesBtn" class="icon-btn notes-btn" title="{{t "Highlights and notes"}}" aria-label="{{t "Highlights and notes"}}" aria-pressed="false"><i class="fas fa-highlighter"></i><span id="notesCount" class="notes-count" hidden></span></button>
+  <a href="/download/{{urlPath book.path}}" class="icon-btn" title="{{t "Download"}}" aria-label="{{t "Download"}}"><i class="fas fa-download"></i></a>
 </div>
 
 <nav class="toc" id="toc" aria-label="{{t "Contents and bookmarks"}}" hidden>
@@ -93,9 +94,9 @@
 <script src="/static/reader/highlights.js?v={{v}}"></script>
 <script src="/static/reader/tools.js?v={{v}}"></script>
 <script src="/static/reader/point.js?v={{v}}"></script>
-<script data-url="/download/{{urlPath book.path}}?inline=1" data-key="{{book.path}}" data-document="{{document}}">
+<script data-url="/download/{{urlPath book.path}}?inline=1" data-download="/download/{{urlPath book.path}}" data-key="{{book.path}}" data-document="{{document}}">
   (function () {
-    const { url, key, document: documentId } = document.currentScript.dataset;
+    const { url, download, key, document: documentId } = document.currentScript.dataset;
     const legacyKey = 'opdshelf:epub:' + key;
     const sync = ReaderSync.create(documentId);
     const status = document.getElementById('status');
@@ -578,7 +579,11 @@
       }, { annotations: (list) => notes.applyRemote(list), resync: () => notes.load() });
     }
     const failed = (err) => {
-      status.textContent = t('Cannot open this book: {reason}', { reason: (err && err.message) || err });
+      ReaderSync.showError(
+        status,
+        t('Cannot open this book: {reason}', { reason: (err && err.message) || err }),
+        { downloadUrl: download, onRetry: () => location.reload() },
+      );
     };
     // A file that is not a valid EPUB never gets ready: epub.js only says so with this event
     book.on('openFailed', () => failed(t('the file is damaged or is not in this format')));

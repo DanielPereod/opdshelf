@@ -1685,6 +1685,51 @@ dialog::backdrop {
   white-space: nowrap;
 }
 
+.page-jump {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.page-jump-btn {
+  padding: 3px var(--sp-2);
+  margin: 0 calc(var(--sp-2) * -1);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.page-jump-btn:hover,
+.page-jump-btn:focus-visible {
+  background: var(--hover);
+}
+
+.page-jump-btn[hidden],
+.page-jump-form[hidden] {
+  display: none;
+}
+
+.page-jump-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-jump-input {
+  width: 68px;
+  height: 26px;
+  padding: 0 6px;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.page-jump-total {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .reader-foot input[type="range"] {
   flex: 1;
 }
@@ -3852,6 +3897,134 @@ a.top-book:hover {
 /* A match of the search on a PDF page */
 .pdf-page {
   position: relative;
+}
+
+.pdf-page canvas {
+  display: block;
+}
+
+/* PDF.js v5 selectable text layer aligned over the rendered canvas */
+.pdf-page .textLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: var(--fg);
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdf-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-page .textLayer > :not(.markedContent),
+.pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdf-page .textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+
+.pdf-page .textLayer ::selection {
+  background: rgb(0 102 255 / 0.28);
+}
+
+.reader[data-paper="dark"] .pdf-page .textLayer ::selection {
+  background: rgb(110 175 255 / 0.38);
+}
+
+.pdf-page .textLayer br::selection {
+  background: transparent;
+}
+
+.pdf-page .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.pdf-page .textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* Saved highlights and notes painted over a PDF page */
+.pdf-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.pdf-hl {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--hl-fill, #f5c400);
+  opacity: 0.4;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.reader[data-paper="dark"] .pdf-hl {
+  opacity: 0.35;
+  mix-blend-mode: normal;
+}
+
+.pdf-hl.is-note {
+  background: transparent;
+  opacity: 0.9;
+  mix-blend-mode: normal;
+  border-radius: 0;
+  border-bottom: 2px dotted #222;
+}
+
+.reader[data-paper="dark"] .pdf-hl.is-note {
+  border-bottom-color: #d8d8d8;
+}
+
+.pdf-hl.is-underline {
+  background: transparent;
+  opacity: 0.9;
+  mix-blend-mode: normal;
+  border-radius: 0;
+  border-bottom: 2px solid var(--hl-fill, #f5c400);
+}
+
+.pdf-hl.is-strike {
+  background: linear-gradient(transparent 44%, var(--hl-fill, #f5c400) 44%, var(--hl-fill, #f5c400) 56%, transparent 56%);
+  opacity: 0.9;
+  mix-blend-mode: normal;
+  border-radius: 0;
+}
+
+.pdf-hl.flash {
+  box-shadow: 0 0 0 2px var(--hl-fill, #f5c400);
 }
 
 .pdf-hit {

@@ -1514,8 +1514,8 @@
       if (!box || !box.dataset.notes) return;
       const notes = Notes.store(box.dataset.notes);
       const path = box.dataset.path;
-      // Only the EPUB reader can open a book at a highlight
-      const readable = box.dataset.readable === 'true' && /\.epub$/i.test(path || '');
+      // EPUB and PDF readers can open a book at a highlight
+      const readable = box.dataset.readable === 'true' && /\.(epub|pdf)$/i.test(path || '');
       Notes.view(box, notes, {
         open: readable ? (a) => { location.href = '/read/' + encodePath(path) + '#note=' + encodeURIComponent(a.id); } : null,
         toast: (message, action) => showToast(message, action),

@@ -6,22 +6,33 @@ on:
   pull_request:
 
 jobs:
-  test:
+  changes:
+    uses: ./.github/workflows/release-scope.yml
+
+  koreader:
     runs-on: ubuntu-latest
-    # Ubuntu's apt mirrors often fail to resolve on GitHub's runners, so the
-    # tools come from Alpine's packages instead, as in the Docker image
-    container: rust:1-alpine
+    container: alpine:3.22
     steps:
-      - name: Install PDF and comic tools, LuaJIT for the KOReader plugin, and Node
-        run: apk add --no-cache git tar zstd musl-dev poppler-utils libarchive-tools luajit lua5.1-cjson nodejs npm
-
+      - run: apk add --no-cache git luajit lua5.1-cjson
       - uses: actions/checkout@v4
-
       - name: KOReader plugin
         run: |
           luajit koreader/test/plugin_test.lua koreader/opdshelf.koplugin
           luajit koreader/test/library_test.lua koreader/opdshelf.koplugin
           luajit koreader/test/browser_test.lua koreader/opdshelf.koplugin
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.koreader_only != 'true'
+    runs-on: ubuntu-latest
+    # Ubuntu's apt mirrors often fail to resolve on GitHub's runners, so the
+    # tools come from Alpine's packages instead, as in the Docker image
+    container: rust:1-alpine
+    steps:
+      - name: Install PDF and comic tools and Node
+        run: apk add --no-cache git tar zstd musl-dev poppler-utils libarchive-tools nodejs npm
+
+      - uses: actions/checkout@v4
 
       - name: Web scripts
         run: for t in tests/web/*_test.js; do node "$t"; done
@@ -52,8 +63,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/release.sh
+      - run: bash tests/koreader-only.sh
 
   android:
+    needs: changes
+    if: needs.changes.outputs.koreader_only != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -78,7 +92,8 @@ jobs:
   # Pull requests only: on main and beta the image is built anyway, by
   # docker-publish.yml, and a second build here held up the publishing
   docker:
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.koreader_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

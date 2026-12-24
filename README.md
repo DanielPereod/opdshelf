@@ -191,7 +191,9 @@ PDF metadata and covers need `pdfinfo` and `pdftoppm` (poppler), and CBR/CB7/CBT
 | Android app | [`android-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/android-latest) | [`android-beta`](https://github.com/DanielPereod/opdshelf/releases/tag/android-beta) |
 | KOReader plugin | [`koreader-latest`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-latest) | [`koreader-beta`](https://github.com/DanielPereod/opdshelf/releases/tag/koreader-beta) |
 
-Stable builds from `main` get a separate [GitHub release](https://github.com/DanielPereod/opdshelf/releases) after CI passes. Each release includes both Linux archives, the APK, the KOReader plugin and SHA-256 checksums. **Settings → About** shows the server package version followed by the UTC commit date and short commit hash, for example `2.0.0 (2026.12.13-1234567)`. Look for tag `v2026.12.13-1234567` to find that stable build.
+When only the KOReader plugin and its supporting tests, documentation or release workflows change, CI tests the plugin and release scripts and publishes the ZIP for that channel. Android, Docker and Linux packages keep their previous versions.
+
+Stable server builds from `main` get a separate [GitHub release](https://github.com/DanielPereod/opdshelf/releases) after CI passes. Each release includes both Linux archives, the APK, the KOReader plugin and SHA-256 checksums. **Settings → About** shows the server package version followed by the UTC commit date and short commit hash, for example `2.0.0 (2026.12.13-1234567)`. Look for tag `v2026.12.13-1234567` to find that stable build.
 
 New features land in `beta` first. Beta images show the same build information without creating a stable release. The app links above always follow their channel so clients can update independently. GitHub shows the original creation date for those rolling releases. Check the build identifier in their titles for the current files.
 

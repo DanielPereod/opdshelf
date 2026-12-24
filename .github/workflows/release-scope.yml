@@ -1,0 +1,27 @@
+name: Release scope
+
+on:
+  workflow_call:
+    outputs:
+      koreader_only:
+        value: ${{ jobs.scope.outputs.koreader_only }}
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      koreader_only: ${{ steps.diff.outputs.koreader_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Compare the PR merge result with its base, or the entire push with its previous tip.
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          plugin_only=$(bash .github/scripts/koreader-only.sh "$BASE_SHA")
+          echo "koreader_only=$plugin_only" >> "$GITHUB_OUTPUT"

@@ -51,6 +51,16 @@ fn form_isbn(book: &Book) -> Option<String> {
     book.meta.identifier.as_deref().and_then(normalize_isbn)
 }
 
+fn form_lookup_query(book: &Book) -> String {
+    if let Some(isbn) = form_isbn(book) {
+        return isbn;
+    }
+    match book.meta.authors.first().map(|a| a.trim()).filter(|a| !a.is_empty()) {
+        Some(author) => format!("{} {author}", book.title),
+        None => book.title.clone(),
+    }
+}
+
 pub async fn edit_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -66,6 +76,7 @@ pub async fn edit_page(
         "editTab": true,
         "fields": form_fields(&book),
         "isbn": form_isbn(&book),
+        "lookupQuery": form_lookup_query(&book),
     });
     if query.wants_panel() {
         return fragment(&state, &headers, "inspector", selection);
@@ -329,6 +340,34 @@ pub async fn lookup(State(state): State<AppState>, headers: HeaderMap, Query(que
         Ok(None) => error(StatusCode::NOT_FOUND, "No book found for this ISBN"),
         Err(err) => {
             tracing::warn!("ISBN lookup failed: {err}");
+            error(
+                StatusCode::BAD_GATEWAY,
+                "Open Library and Google Books cannot be reached. Try again later.",
+            )
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    q: String,
+}
+
+pub async fn lookup_search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    let lang = crate::i18n::Lang::from_headers(&headers);
+    let error = |status: StatusCode, text: &str| (status, Json(json!({ "error": lang.text(text) }))).into_response();
+    let q = query.q.trim();
+    if q.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "Type an ISBN, title or author");
+    }
+    match state.lookup.search(q).await {
+        Ok(results) => Json(json!({ "results": results })).into_response(),
+        Err(err) => {
+            tracing::warn!("Metadata search failed: {err}");
             error(
                 StatusCode::BAD_GATEWAY,
                 "Open Library and Google Books cannot be reached. Try again later.",

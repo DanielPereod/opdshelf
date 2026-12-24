@@ -1611,26 +1611,117 @@
     }
 
     // ------------------------------------------------------------ edit form (swapped in with the inspector)
-    let found = null;
+    let lookupMatches = [];
+    let selectedMatch = 0;
+    function selectMatch(index) {
+      if (index < 0 || index >= lookupMatches.length) return;
+      selectedMatch = index;
+      const list = $('lookupList');
+      if (list) {
+        for (const item of list.querySelectorAll('.lookup-item')) {
+          const active = Number(item.dataset.index) === index;
+          item.classList.toggle('selected', active);
+          item.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+      }
+      const chosen = lookupMatches[index];
+      $('applyCoverLabel').hidden = !chosen.coverUrl;
+    }
+    function renderMatches(results) {
+      lookupMatches = results;
+      selectedMatch = 0;
+      const list = $('lookupList');
+      list.textContent = '';
+      $('lookupCount').textContent = results.length === 1
+        ? t('1 match')
+        : t('{n} matches', { n: results.length });
+      results.forEach((item, index) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lookup-item' + (index === 0 ? ' selected' : '');
+        btn.dataset.index = String(index);
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+
+        const makeThumbPlaceholder = () => {
+          const ph = document.createElement('span');
+          ph.className = 'lookup-thumb none';
+          ph.setAttribute('aria-hidden', 'true');
+          ph.innerHTML = '<i class="fas fa-book"></i>';
+          return ph;
+        };
+        if (item.coverUrl) {
+          const img = document.createElement('img');
+          img.className = 'lookup-thumb';
+          img.src = item.coverUrl;
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => img.replaceWith(makeThumbPlaceholder());
+          btn.appendChild(img);
+        } else {
+          btn.appendChild(makeThumbPlaceholder());
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'lookup-meta';
+
+        const top = document.createElement('div');
+        top.className = 'lookup-top';
+        const title = document.createElement('strong');
+        title.textContent = item.title || t('(no title)');
+        const badge = document.createElement('span');
+        badge.className = 'lookup-source';
+        badge.textContent = item.source;
+        top.appendChild(title);
+        top.appendChild(badge);
+        meta.appendChild(top);
+
+        if (item.authors && item.authors.length) {
+          const authors = document.createElement('small');
+          authors.className = 'lookup-authors';
+          authors.textContent = item.authors.join(', ');
+          meta.appendChild(authors);
+        }
+        const extraText = [item.publisher, item.date].filter(Boolean).join(', ');
+        if (extraText) {
+          const extra = document.createElement('small');
+          extra.className = 'lookup-extra';
+          extra.textContent = extraText;
+          meta.appendChild(extra);
+        }
+
+        btn.appendChild(meta);
+        list.appendChild(btn);
+      });
+      selectMatch(0);
+      $('lookupResult').hidden = false;
+    }
     async function lookup() {
-      const isbn = $('isbn').value.trim();
-      if (!isbn) return;
+      const input = $('lookupQuery');
+      if (!input) return;
+      const q = input.value.trim();
+      if (!q) {
+        $('lookupError').textContent = t('Type an ISBN, title or author');
+        $('lookupError').hidden = false;
+        $('lookupResult').hidden = true;
+        return;
+      }
       $('lookupError').hidden = true;
       $('lookupResult').hidden = true;
       $('lookupBtn').disabled = true;
       $('lookupBtn').querySelector('i').className = 'fas fa-spinner fa-spin';
       try {
-        const response = await fetch('/admin/lookup?isbn=' + encodeURIComponent(isbn));
+        const response = await fetch('/admin/lookup/search?q=' + encodeURIComponent(q));
         const data = await response.json();
         if (!response.ok) throw new Error(data.error ? t(data.error) : response.statusText);
-        found = data;
-        $('lookupSource').textContent = t('Found on {source}', { source: data.source });
-        $('lookupTitle').textContent = [data.title || t('(no title)'), data.authors.join(', ')].filter(Boolean).join(' · ');
-        $('lookupExtra').textContent = [data.publisher, data.date].filter(Boolean).join(', ');
-        $('lookupCover').hidden = !data.coverUrl;
-        if (data.coverUrl) $('lookupCover').src = data.coverUrl;
-        $('applyCoverLabel').hidden = !data.coverUrl;
-        $('lookupResult').hidden = false;
+        const results = Array.isArray(data.results) ? data.results : [];
+        if (!results.length) {
+          lookupMatches = [];
+          $('lookupError').textContent = t('No matching books found');
+          $('lookupError').hidden = false;
+          return;
+        }
+        renderMatches(results);
       } catch (err) {
         $('lookupError').textContent = err.message;
         $('lookupError').hidden = false;
@@ -1640,6 +1731,7 @@
       }
     }
     function apply() {
+      const found = lookupMatches[selectedMatch];
       if (!found) return;
       const set = (id, value) => {
         if (!value || $(id).value === value) return;
@@ -1647,12 +1739,12 @@
         $(id).classList.add('changed');
       };
       set('f-title', found.title);
-      set('f-authors', found.authors.join('; '));
+      set('f-authors', (found.authors || []).join('; '));
       set('f-publisher', found.publisher);
       set('f-date', found.date);
       set('f-language', found.language);
       set('f-identifier', found.identifier);
-      set('f-subjects', found.subjects.join(', '));
+      set('f-subjects', (found.subjects || []).join(', '));
       set('f-description', found.description);
       if (found.coverUrl && $('applyCover').checked) {
         $('coverUrl').value = found.coverUrl;
@@ -1671,16 +1763,26 @@
     insp.addEventListener('click', (e) => {
       if (e.target.closest('#lookupBtn')) lookup();
       if (e.target.closest('#applyBtn')) apply();
+      if (e.target.closest('#lookupClose')) $('lookupResult').hidden = true;
+      const item = e.target.closest('.lookup-item');
+      if (item) selectMatch(Number(item.dataset.index));
+    });
+    insp.addEventListener('dblclick', (e) => {
+      const item = e.target.closest('.lookup-item');
+      if (item) {
+        selectMatch(Number(item.dataset.index));
+        apply();
+      }
     });
     insp.addEventListener('keydown', (e) => {
-      if (e.target.id === 'isbn' && e.key === 'Enter') { e.preventDefault(); lookup(); }
+      if (e.target.id === 'lookupQuery' && e.key === 'Enter') { e.preventDefault(); lookup(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && $('editForm')) {
         e.preventDefault();
         $('editForm').requestSubmit();
       }
     });
     insp.addEventListener('input', (e) => {
-      if (e.target.closest('#editForm') && e.target.id !== 'isbn') {
+      if (e.target.closest('#editForm') && e.target.id !== 'lookupQuery' && !e.target.closest('#lookupResult')) {
         e.target.classList.add('changed');
         markDirty();
       }

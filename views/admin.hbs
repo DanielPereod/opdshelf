@@ -84,7 +84,10 @@
     </nav>
 
     <div class="side-foot">
-      <a class="nav-item" href="/admin/settings" data-page="settings" {{#if settingsView}}aria-current="true"{{/if}}>
+      <a class="nav-item" href="/admin/settings/apps" data-settings-tab="apps" {{#if appsTab}}aria-current="true"{{/if}}>
+        <i class="fas fa-plug"></i><span class="label">{{t "Connect apps"}}</span>
+      </a>
+      <a class="nav-item" href="/admin/settings" data-page="settings" {{#if settingsView}}{{#unless appsTab}}aria-current="true"{{/unless}}{{/if}}>
         <i class="fas fa-gear"></i><span class="label">{{t "Settings"}}</span>
       </a>
       <div class="side-actions">
@@ -232,16 +235,53 @@
         </p>
       </div>
       {{else}}
-      <div class="empty">
-        <i class="fas fa-book"></i>
-        <strong>{{t "No books yet"}}</strong>
-        {{#if readOnly}}
-        {{t "Books added to the books folder show up here."}}
-        {{else}}
-        {{t "Drop EPUB, PDF or comic files here, or use Upload."}}
-        <p><button type="button" class="btn btn-primary" data-upload><i class="fas fa-arrow-up-from-bracket"></i>{{t "Upload books"}}</button></p>
-        {{/if}}
-      </div>
+      <section class="onboarding" id="emptyOnboarding" aria-labelledby="onboardingTitle">
+        <div class="onboarding-head">
+          <i class="fas fa-book" aria-hidden="true"></i>
+          <h2 id="onboardingTitle">{{t "No books yet"}}</h2>
+          <p class="muted">{{t "Add your first books and connect your reading apps to get started."}}</p>
+        </div>
+        <div class="onboarding-steps">
+          <div class="onboarding-step">
+            <div class="onboarding-step-head">
+              <span class="onboarding-num" aria-hidden="true">1</span>
+              <h3>{{t "Add your books"}}</h3>
+            </div>
+            {{#if readOnly}}
+            <p class="muted">{{t "Books added to the books folder show up here automatically."}}</p>
+            {{else}}
+            <p class="muted">{{t "Drop EPUB, PDF or comic files here, or use Upload."}}</p>
+            <div class="onboarding-actions">
+              <button type="button" class="btn btn-primary" data-upload><i class="fas fa-arrow-up-from-bracket"></i>{{t "Upload books"}}</button>
+            </div>
+            {{/if}}
+          </div>
+          <div class="onboarding-step">
+            <div class="onboarding-step-head">
+              <span class="onboarding-num" aria-hidden="true">2</span>
+              <h3>{{t "Connect your reading apps"}}</h3>
+            </div>
+            <div class="onboarding-block">
+              <p class="muted">{{t "Add this OPDS catalog in KOReader, Moon+ Reader, Thorium, Panels or any OPDS app."}}</p>
+              <div class="copy-row">
+                <code class="mono" id="onboardingOpds">{{baseUrl}}/</code>
+                <button type="button" class="icon-btn" data-copy="onboardingOpds" title="{{t "Copy address"}}"
+                  aria-label="{{t "Copy address"}}"><i class="far fa-copy"></i></button>
+              </div>
+              {{#if authEnabled}}{{#if username}}<p class="muted onboarding-user">{{t "User: {name}" name=username}}</p>{{/if}}{{/if}}
+            </div>
+            <div class="onboarding-block">
+              <a class="btn btn-primary btn-small" href="/apps/opdshelf.koplugin.zip" download><i
+                  class="fas fa-download"></i>{{t "Download KOReader plugin"}}</a>
+              <p class="muted">{{t "Pre-configured with this server and your account."}}</p>
+            </div>
+            <a class="onboarding-more" href="/admin/settings/apps" data-settings-tab="apps">
+              <span>{{t "Android app, QR code and manual setup"}}</span>
+              <i class="fas fa-arrow-right" aria-hidden="true"></i>
+            </a>
+          </div>
+        </div>
+      </section>
       {{/if}}
     </div>
   </main>
@@ -1067,7 +1107,11 @@
       $('libraryView').hidden = page !== 'library';
       Object.entries(PAGES).forEach(([name, id]) => {
         $(id).hidden = name !== page;
-        document.querySelector(`[data-page="${name}"]`).setAttribute('aria-current', name === page);
+        const active = name === 'settings' ? (page === 'settings' && settingsTab !== 'apps') : name === page;
+        document.querySelector(`[data-page="${name}"]`).setAttribute('aria-current', active);
+      });
+      document.querySelectorAll('.side [data-settings-tab]').forEach((a) => {
+        a.setAttribute('aria-current', page === 'settings' && a.dataset.settingsTab === settingsTab);
       });
       if (page !== 'library') document.querySelectorAll('[data-shelf]').forEach((b) => b.setAttribute('aria-current', false));
       document.querySelectorAll('[data-settings-panel]').forEach((p) => { p.hidden = p.dataset.settingsPanel !== settingsTab; });
@@ -1101,7 +1145,7 @@
       if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       const tab = link.dataset.settingsTab;
-      if (currentPage() === 'settings' && settingsTab === tab) return;
+      if (currentPage() === 'settings' && settingsTab === tab) { closeMenu(); return; }
       closePanel(false);
       showPage('settings', tab);
       history.pushState({ page: 'settings', tab }, '', pageUrl('settings', tab));

@@ -845,4 +845,67 @@ async fn a_read_only_books_folder_refuses_changes_clearly() {
     assert!(html.contains("La carpeta de libros es de solo lectura"));
     assert!(!html.contains(r#"id="uploadBtn""#));
     assert!(html.contains(r#"data-read-only="true""#));
+    let ro_start = html.find(r#"id="emptyOnboarding""#).expect("onboarding rendered");
+    let ro_end = html[ro_start..].find("</section>").unwrap() + ro_start;
+    let ro_onboarding = &html[ro_start..ro_end];
+    assert!(!ro_onboarding.contains("data-upload"));
+    assert!(ro_onboarding.contains("Los libros que pongas en la carpeta de libros aparecerán aquí automáticamente."));
+    assert!(ro_onboarding.contains(r#"id="onboardingOpds""#));
+    assert!(ro_onboarding.contains(r#"data-copy="onboardingOpds""#));
+    assert!(ro_onboarding.contains(r#"href="/apps/opdshelf.koplugin.zip""#));
+    assert!(html.contains("Conectar apps"));
+}
+
+#[tokio::test]
+async fn empty_library_onboarding_and_connect_apps_shortcut() {
+    let t = app();
+    let html = t.text("/admin").await;
+
+    // Sidebar has the top-level Connect apps shortcut
+    assert!(html.contains(r#"<a class="nav-item" href="/admin/settings/apps" data-settings-tab="apps""#));
+    assert!(html.contains("Connect apps"));
+
+    // Empty writable library renders the two-step onboarding panel
+    let start = html.find(r#"id="emptyOnboarding""#).expect("onboarding panel rendered");
+    let end = html[start..].find("</section>").unwrap() + start;
+    let onboarding = &html[start..end];
+    assert!(onboarding.contains("Upload books") && onboarding.contains("data-upload"));
+    assert!(onboarding.contains(r#"id="onboardingOpds""#) && onboarding.contains(r#"data-copy="onboardingOpds""#));
+    assert!(onboarding.contains(&format!("User: {USER}")));
+    assert!(onboarding.contains(r#"href="/apps/opdshelf.koplugin.zip""#));
+    assert!(onboarding.contains(r#"href="/admin/settings/apps" data-settings-tab="apps""#));
+    assert!(
+        !onboarding.contains("/apps/connect.svg"),
+        "QR code stays behind explicit action in Settings"
+    );
+
+    // Without auth, onboarding omits the username line
+    let open = app_with(&[]);
+    let open_html = open.text("/admin").await;
+    let o_start = open_html.find(r#"id="emptyOnboarding""#).unwrap();
+    let o_end = open_html[o_start..].find("</section>").unwrap() + o_start;
+    assert!(!open_html[o_start..o_end].contains("User:"));
+
+    // In Spanish
+    let (_, _, body) = t
+        .send(
+            Request::get("/admin")
+                .header(header::AUTHORIZATION, basic())
+                .header(header::COOKIE, "opdshelf_lang=es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    let spanish = String::from_utf8(body).unwrap();
+    assert!(spanish.contains("Conectar apps"));
+    assert!(spanish.contains("Añade tus libros"));
+    assert!(spanish.contains("Conecta tus apps de lectura"));
+    assert!(spanish.contains("Descargar el plugin de KOReader"));
+
+    // Once the library has a book, onboarding hides while the sidebar shortcut stays
+    let non_empty = app();
+    non_empty.write("first.txt", b"hello");
+    let populated = non_empty.text("/admin").await;
+    assert!(!populated.contains(r#"id="emptyOnboarding""#));
+    assert!(populated.contains(r#"<a class="nav-item" href="/admin/settings/apps" data-settings-tab="apps""#));
 }

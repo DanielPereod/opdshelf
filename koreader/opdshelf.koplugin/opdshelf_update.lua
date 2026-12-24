@@ -91,11 +91,42 @@ function Update.install(client, dir, fs)
     return true
 end
 
+local function validEntryPath(path)
+    return type(path) == "string" and path ~= "" and path:sub(1, 1) ~= "/"
+        and not path:find("\\", 1, true) and not ("/" .. path .. "/"):find("/../", 1, true)
+end
+
+local function extractFiles(reader, destination)
+    for entry in reader:iterate() do
+        if not validEntryPath(entry.path) then return false, "invalid archive path" end
+        if entry.mode == "file" then
+            local extracted, reason = reader:extractToPath(entry.path, destination .. "/" .. entry.path)
+            if not extracted then return false, reader.err or reason or "cannot unzip" end
+        end
+    end
+    -- A truncated archive can end iteration after a successful extraction.
+    return reader.err == nil, reader.err
+end
+
+--- Extract regular files into the staging directory. Returns false and a reason on failure.
+function Update.unpack(archive, destination)
+    local has_archiver, Archiver = pcall(require, "ffi/archiver")
+    if not has_archiver then
+        local Device = require("device")
+        if not Device.unpackArchive then return false, "this KOReader cannot unzip" end
+        return Device:unpackArchive(archive, destination)
+    end
+    local reader = Archiver.Reader:new()
+    if not reader:open(archive) then return false, reader.err or "cannot unzip" end
+    local success, reason = extractFiles(reader, destination)
+    reader:close()
+    return success, reason
+end
+
 --- The file functions, with KOReader's libraries.
 function Update.koreaderFs()
     local lfs = require("libs/libkoreader-lfs")
     local ffiutil = require("ffi/util")
-    local Device = require("device")
     return {
         exists = function(path) return lfs.attributes(path, "mode") ~= nil end,
         mkdir = function(path) return lfs.mkdir(path) end,
@@ -103,7 +134,7 @@ function Update.koreaderFs()
             if lfs.attributes(path, "mode") == "directory" then pcall(ffiutil.purgeDir, path) end
         end,
         unpack = function(zip, to)
-            local ok, result, err = pcall(Device.unpackArchive, Device, zip, to)
+            local ok, result, err = pcall(Update.unpack, zip, to)
             if not ok then return false, tostring(result) end
             if not result then return false, err or "cannot unzip" end
             return true

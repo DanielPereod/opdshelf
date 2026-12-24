@@ -1011,4 +1011,104 @@ check(image and image.height <= 1800 - 60 * 2.5 - buttons_h and image.height >= 
     "turned, the details' cover fits between the title and the buttons, and the description goes beside it")
 turned_lib:onClose()
 screen.w, screen.h, screen.scale = 600, 800, 1
+-- Kindle home uses the current book, a filtered shelf and four bottom tabs.
+do
+    local cache = {}
+    local cache_file = {
+        readSetting = function(_, key) return cache[key] end,
+        saveSetting = function(_, key, value) cache[key] = value end,
+        flush = function() end,
+    }
+    package.preload["luasettings"] = function() return { open = function(_, path)
+        check(path:match("opdshelf_library.lua$"), "the catalog has its own cache")
+        return cache_file
+    end } end
+    local KindleHome = require("opdshelf_kindle")
+    local books = {
+        { path = "F/second.epub", title = "Second", authors = { "Author" }, series = "Saga", series_index = "2",
+          folder = "F", modified = 10, description = function() end, size = 123 },
+        { path = "F/one.epub", title = "First", series = "Saga", series_index = "1", folder = "F", modified = 20,
+          document = "abc123", authors = { "Author" }, description = "A description", size = 200 },
+        { path = "news.epub", is_article = true, title = "Article" },
+    }
+    function client:json_request(method, path)
+        requests[#requests + 1] = path
+        if path == "/api/books" then return 200, { books = books } end
+        return 200, { today = { seconds = 180 }, streak = { current = 1, longest = 3 },
+            days = { { seconds = 180, date = "2026-12-24" } } }
+    end
+    NetworkMgr.isOnline = function() return true end
+    local kindle = KindleHome:new{ plugin = plugin }
+    kindle:show()
+    local labels = texts(kindle)
+    for _, label in ipairs({ "Home", "My library", "Folders", "Statistics", "In progress", "New", "Series", "Articles" }) do
+        check(hasText(labels, label), "Kindle shows " .. label)
+    end
+    check(hasText(labels, "A description") and kindle.clock_widget, "the current book has a description and a live clock")
+    check(cache.books[1].description == nil and not settings.books, "JSON nulls and catalog data stay out of account settings")
+    kindle.home_filter = "articles"
+    check(#kindle:items() == 1 and kindle:items()[1].title == "Article", "articles have their own filter")
+    kindle.home_filter = "new"
+    check(#kindle:items() == 2 and kindle:items()[1].title == "First", "new books by date without articles")
+    kindle.home_filter = "series"
+    kindle:refresh()
+    local series = kindle:items()[1]
+    check(series.entries[1].title == "First" and #series.entries == 2, "series in volume order")
+    kindle:go("folders")
+    local folder = kindle:items()[1]
+    check(folder.title == "F" and #folder.entries == 2, "folders group the books")
+    kindle:open(folder)
+    check(#kindle:items() == 2, "open a folder")
+    kindle:onSwipe(nil, { direction = "east" })
+    check(not kindle.drill, "swipe back to the folders")
+    kindle:go("library")
+    kindle:toggleView()
+    check(not kindle:isGrid(), "switch library to list")
+    global.language = "es"
+    kindle:refresh()
+    check(hasText(texts(kindle), "Librería"), "the Spanish navigation uses the Kindle label")
+    global.language = "en"
+    kindle:go("stats")
+    check(hasText(texts(kindle), "Last 30 days"), "statistics chart")
+    kindle:showMenu():onClose()
+    kindle:onClose()
+    NetworkMgr.isOnline = function() return false end
+    local request_count = #requests
+    local cached = KindleHome:new{ plugin = plugin }
+    cached:show()
+    cached:go("library")
+    check(#cached:books() == 2 and not cached:isGrid() and #requests == request_count, "offline books and preferred view survive reopening")
+    cached:onClose()
+    client.username = "another"
+    local separate = KindleHome:new{ plugin = plugin }
+    check(#separate:books() == 0 and #separate.remote_started == 0, "another account cannot see the previous catalog or synced reading list")
+    separate:onClose()
+    client.username = nil
+    NetworkMgr.isOnline = function() return true end
+    client.json_request = function() return 200, {} end
+    local malformed = KindleHome:new{ plugin = plugin }
+    malformed:show()
+    malformed:go("stats")
+    check(#malformed:books() == 2, "an incomplete response keeps the cached library")
+    malformed:onClose()
+    local many = {}
+    for index = 1, 25 do
+        many[index] = { path = "book" .. index .. ".epub", title = "Volume " .. index, has_cover = false }
+    end
+    client.json_request = function() return 200, { books = many } end
+    local paged = KindleHome:new{ plugin = plugin }
+    paged:show()
+    paged:go("library")
+    paged:onSwipe(nil, { direction = "west" })
+    check(paged.page == 2, "swipe to the second library page")
+    screen.w, screen.h = 800, 600
+    paged:onScreenResize()
+    check(paged[1].width == 800 and paged[1].height == 600, "Kindle shelf rotates in place")
+    paged:go("home")
+    paged.home_filter = "articles"
+    paged:refresh()
+    check(paged.pages == 1 and paged.page == 1, "an empty filter clears the previous page count")
+    paged:onClose()
+    screen.w, screen.h = 600, 800
+end
 print("all good")

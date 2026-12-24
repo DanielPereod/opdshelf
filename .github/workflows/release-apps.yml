@@ -31,6 +31,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    uses: ./.github/workflows/release-scope.yml
+
   # Each job builds while the CI of the commit runs and publishes only once
   # it passed
   koreader:
@@ -68,6 +71,8 @@ jobs:
         run: .github/scripts/publish-release.sh "koreader-$CHANNEL" "OPDShelf for KOReader" opdshelf.koplugin.zip
 
   android:
+    needs: changes
+    if: needs.changes.outputs.koreader_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

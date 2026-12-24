@@ -63,6 +63,7 @@ package.preload["ui/uimanager"] = function() return {
     nextTick = function(_, f) f() end,
     unschedule = function(_, f) for i = #scheduled, 1, -1 do if scheduled[i].f == f then table.remove(scheduled, i) end end end,
     setDirty = function() end,
+    forceRePaint = function() note("repaint") end,
 } end
 -- Runs what is scheduled (once)
 local function runScheduled()
@@ -134,6 +135,8 @@ local doc = {
 local doc_settings = settingsStore()
 doc_settings:saveSetting("partial_md5_checksum", "DOCHASH")
 local highlight_buttons = {}
+local dict_buttons = {}
+local went_back_from
 local events = {}
 local ui
 ui = {
@@ -143,6 +146,8 @@ ui = {
         getLastPercent = function() return page_first / #words end,
     },
     highlight = { addToHighlightDialog = function(_, id, fn) highlight_buttons[id] = fn end },
+    dictionary = { addToDictButtons = function(_, spec) dict_buttons[spec.id] = spec end },
+    link = { addCurrentLocationToStack = function() went_back_from = page_first end },
     annotation = { annotations = {}, addItem = function(self, item)
         item.datetime = "1999-01-01 00:00:00" -- KOReader stamps new items with now
         table.insert(self.annotations, item)
@@ -199,16 +204,17 @@ runScheduled()
 check(last().method == "GET" and last().url == "https://books.example/api/progress/DOCHASH", "asks the server where the book is")
 check(last().headers.Authorization == "Basic B64(admin:secret)", "with the server's own login")
 local hl = { ui = ui, selected_text = { pos0 = xp(12), pos1 = xp(14), text = " w12 w13 " }, onClose = function() end }
-local button = highlight_buttons["12_opdshelf_last_position"](hl)
+local button = highlight_buttons["00_opdshelf_last_position"](hl)
 check(button.show_in_highlight_dialog_func() == true, "selection button for reflowable books")
 respond(200, { accepted = true, current = remote("KOBO-ID", 12), server_time = os.time() })
 button.callback()
+check(log[#log - 1]:match("^http PUT") and log[#log - 2] == "repaint", "the mark is painted before sending it")
 local put = last().body
 check(last().method == "PUT" and last().url == "https://books.example/api/progress/DOCHASH", "PUTs to OPDShelf's own API")
 check(put.manual == true and put.progress == xp(12) and put.device_id == "KOBO-ID" and put.device == "Kobo_test", "sends the selection start as a manual position")
 check(put.context.selected == "w12 w13" and put.context.before:match("w11$") and put.context.after:match("^w12"), "with the text around it")
 check(put.timestamp and put.sent_at and put.percentage == 0.06, "and the time it was read and sent")
-check(shown[#shown].text:match("Last position set"), "confirms it")
+check(shown[#shown].text:match("Last position set") and shown[#shown].kind == "notification", "confirms it without covering the page")
 check(p.point == xp(12) and doc_settings:readSetting("opdshelf_point") == xp(12), "keeps the point to draw it on the page")
 
 -- 3. Turning pages sends the position a few seconds later
@@ -493,11 +499,40 @@ fm_plugin.launcherEnabled = function() return false end
 check(FakeFM.onHome({ opdshelf = fm_plugin }) == "home folder", "or the home folder when it is off")
 local menu = FakeMenu.getStartWithMenuTable()
 check(#menu.sub_item_table == 2 and menu.sub_item_table[2].text == "OPDShelf home", "Start with lists it however its menu is built")
+-- The home screen is up before the file browser is painted: at its Show event, not on a later tick
+home_shown = 0
+local launcher_plugin = setmetatable({ ui = { file_chooser = {} }, launcherEnabled = function() return true end, showHome = fm_plugin.showHome }, { __index = OPDShelf })
+launcher_plugin:onShow()
+check(home_shown == 1, "the home screen opens as the file browser is shown")
+launcher_plugin.launcherEnabled = function() return false end
+launcher_plugin:onShow()
+check(home_shown == 1, "but not when it is off")
+launcher_plugin.ui = { document = {}, file_chooser = {} }
+launcher_plugin.launcherEnabled = function() return true end
+launcher_plugin:onShow()
+check(home_shown == 1, "nor over a book")
 global_settings:saveSetting("language", "es")
 local _es = dofile(plugin_dir .. "/opdshelf_i18n.lua")
 check(_es("Home") == "Inicio" and _es("Not in the catalog") == "Not in the catalog", "speaks Spanish, and English for the rest")
 global_settings:saveSetting("language", "en")
 check(_es("Home") == "Home", "and English otherwise")
+do
+    local device = require("device")
+    local launcher = setmetatable({ ui = { file_chooser = {} } }, { __index = OPDShelf })
+    local function screen(name)
+        return { new = function() return { show = function() home_shown = name end } end }
+    end
+    package.loaded.opdshelf_home = screen("standard")
+    package.loaded.opdshelf_kindle = screen("kindle")
+    device.isKindle = function() return true end
+    launcher:showHome()
+    check(home_shown == "kindle", "the Kindle uses the cover shelf")
+    device.isKindle = function() return false end
+    launcher.home = nil
+    launcher:showHome()
+    check(home_shown == "standard", "other devices keep their existing launcher")
+    package.loaded.opdshelf_home, package.loaded.opdshelf_kindle = nil, nil
+end
 -- Setup from the panel, updates and status
 local Update = dofile(plugin_dir .. "/opdshelf_update.lua")
 local tmp = os.tmpname()
@@ -575,6 +610,66 @@ local broken = { download = function(_, _url, path) write(path, "HTML") return t
 local ok, why = Update.install(broken, dir, fs)
 check(not ok and why == "not a zip" and Update.localVersion(dir) == 202602020000, "a bad download leaves the plugin as it was")
 
+-- Unpacked with KOReader's ffi/archiver (Device:unpackArchive is gone from it)
+local function archiver(entries, failure)
+    local reader = {}
+    local index = 0
+    local function nextEntry()
+        index = index + 1
+        if not entries[index] then reader.err = failure end
+        return entries[index]
+    end
+    function reader:open() return true end
+    function reader:iterate() return nextEntry end
+    function reader:extractToPath(key, destination)
+        note("extract", key, destination)
+        return true
+    end
+    function reader:close() self.err = nil end
+    return { Reader = { new = function() return reader end } }
+end
+package.loaded["ffi/archiver"] = archiver({ { path = "opdshelf.koplugin/", mode = "directory" }, { path = "opdshelf.koplugin/main.lua", mode = "file" } })
+log = {}
+check(Update.unpack("/z.zip", "/to") == true and #log == 1 and log[1]:find("/to/opdshelf.koplugin/main.lua", 1, true), "unpacks the files with ffi/archiver")
+package.loaded["ffi/archiver"] = archiver({ { path = "opdshelf.koplugin/main.lua", mode = "file" } }, "truncated")
+ok, why = Update.unpack("/z.zip", "/to")
+check(ok == false and why == "truncated", "a damaged zip is not taken as unpacked")
+for _, path in ipairs({ "../main.lua", "opdshelf.koplugin/../../main.lua", "/main.lua", "folder\\main.lua" }) do
+    package.loaded["ffi/archiver"] = archiver({ { path = path, mode = "file" } })
+    log = {}
+    check(Update.unpack("/z.zip", "/to") == false and #log == 0, "rejects invalid archive path " .. path)
+end
+package.loaded["ffi/archiver"] = nil
+local device = require("device")
+device.unpackArchive = function(_, archive, destination) return archive == "/z.zip" and destination == "/to" end
+check(Update.unpack("/z.zip", "/to"), "older KOReader can still unpack updates")
+device.unpackArchive = nil
+
+-- The check nobody asks for waits for a connection, and is done once
+local checks = 0
+local auto = OPDShelf:new{ ui = { file_chooser = {}, menu = ui.menu }, path = dir }
+local check_for_update = auto.checkForUpdate
+auto.checkForUpdate = function(self, interactive)
+    checks = checks + 1
+    return check_for_update(self, interactive)
+end
+online = false
+auto:autoCheckForUpdate()
+check(checks == 0, "offline at start, no update check")
+online = true
+OPDShelf.instance = q
+auto:autoCheckForUpdate()
+check(checks == 0, "nor from a file browser that is gone")
+OPDShelf.instance = auto
+respond("offline", "")
+auto:autoCheckForUpdate()
+check(checks == 1, "an online device tries the update server")
+respond(200, { koreader = { version = 202602020000 } })
+auto:onNetworkConnected()
+runScheduled()
+auto:autoCheckForUpdate()
+check(checks == 2, "retries after a connection failure and stops after a successful check")
+
 shown = {}
 state():saveSetting("pending", { A = {}, B = {} })
 respond(401, "")
@@ -592,7 +687,9 @@ local labels = {}
 for i, item in ipairs(menu) do labels[i] = item.text or item.text_func() end
 check(table.concat(labels, "|") == "OPDShelf home|Library|Search the library|This book|Settings|Status and updates",
     "the menu has three groups and the status")
-check(#menu[4].sub_item_table == 3 and menu[4].sub_item_table[1].text == "Sync this book now", "what to do with the book open")
+local book_actions = menu[4].sub_item_table
+check(#book_actions == 4 and book_actions[1].text == "Sync this book now"
+    and book_actions[3].text == "Go to the last position set", "what to do with the book open")
 local settings = menu[5].sub_item_table_func()
 local names = {}
 for _i, item in ipairs(settings) do names[#names + 1] = item.text or item.text_func() end
@@ -824,7 +921,7 @@ check(doc_settings:readSetting("summary").status == "reading", "an older mark ch
 p:onCloseDocument()
 
 local I18n = dofile(plugin_dir .. "/opdshelf_i18n.lua")
-for _i, name in ipairs({ "main", "opdshelf_browser", "opdshelf_home", "opdshelf_menu", "opdshelf_notes", "opdshelf_update", "opdshelf_sync", "opdshelf_client", "opdshelf_stream" }) do
+for _i, name in ipairs({ "main", "opdshelf_browser", "opdshelf_home", "opdshelf_kindle", "opdshelf_catalog", "opdshelf_menu", "opdshelf_notes", "opdshelf_update", "opdshelf_sync", "opdshelf_client", "opdshelf_stream" }) do
     local f = io.open(plugin_dir .. "/" .. name .. ".lua")
     if f then
         local source = f:read("*a")
@@ -850,12 +947,55 @@ for _i, name in ipairs({ "main", "opdshelf_browser", "opdshelf_home", "opdshelf_
         end
     end
 end
--- The point drawn on the page: a bar before the first word, with a flag into the margin
+-- Holding a single word opens the dictionary: the button is there too
+do
+    page_first = 60
+    p = open()
+    local spec = dict_buttons.opdshelf_last_position
+    local closed = 0
+    local popup = { highlight = { selected_text = { pos0 = xp(63), pos1 = xp(64), text = "w63" } } }
+    popup.onClose = function() closed = closed + 1 popup.highlight.selected_text = nil end
+    check(spec.show_func(popup) and not spec.show_func({}), "in the dictionary, only for a word held in the book")
+    respond(200, { accepted = true, current = remote("KOBO-ID", 63) })
+    spec.callback(popup)
+    check(closed == 1 and last().body.manual and last().body.progress == xp(63) and p.point == xp(63), "sets the word as the last position and closes the dictionary")
+    local rows = { { "own" } }
+    p:onDictButtonsReady({}, rows)
+    check(#rows == 1, "older KOReader: nothing without a word of the book")
+    popup.highlight.selected_text = { pos0 = xp(64), text = "w64" }
+    p:onDictButtonsReady(popup, rows)
+    check(#rows == 2 and rows[1][1].id == "opdshelf_last_position", "older KOReader: a row of its own")
+    page_first = 100
+    local jump = p:bookItems()[3]
+    check(jump.enabled_func(), "the menu offers a jump when a point is saved")
+    jump.callback()
+    check(page_first == 63 and went_back_from == 100, "goes to the last position set, and can go back")
+    check(events[#events].args[2] == nil, "the jump leaves drawing the marker to the plugin")
+    local count = #events
+    p.point = xp(999)
+    p:onOPDShelfPoint()
+    check(#events == count and not jump.enabled_func(), "a stale position cannot move the reader")
+    p.point = nil
+    p:onOPDShelfPoint()
+    check(#events == count and shown[#shown].text:match("No last position set"), "says when there is none")
+    respond(200, { accepted = false, current = remote("Phone", 150) })
+    shown = {}
+    rows[1][1].callback()
+    for _, message in ipairs(shown) do
+        check(not message.text:find("Last position set", 1, true), "no success notification for a rejected mark")
+    end
+end
+
+-- The point drawn on the page: a bar before the first word, a line under it and an arrow in the margin
 local Point = dofile(plugin_dir .. "/opdshelf_point.lua")
-local spot = Point.layout({ x = 100, y = 40, w = 30, h = 20 }, 3)
-check(spot.bar.x + spot.bar.w < 100 and spot.bar.y == 40 and spot.bar.h == 20, "the bar is just before the word, as tall as its line")
-check(spot.head.x + spot.head.w == spot.bar.x + spot.bar.w and spot.head.y == 40, "the flag sits at the top of the bar, into the margin")
-check(Point.layout({ x = 1, y = 0, w = 10, h = 20 }, 3).head.x == 0, "never off the screen")
+local spot = Point.layout({ x = 100, y = 40, w = 30, h = 20 }, 3, 30)
+check(spot.bar.x + spot.bar.w == 99 and spot.bar.y == 40 and spot.bar.h == 20, "the bar is just before the word, as tall as its line")
+check(spot.foot.x == spot.bar.x and spot.foot.x + spot.foot.w == 130 and spot.foot.y + spot.foot.h == 60, "a line under that word only")
+check(spot.arrow.x >= 0 and spot.arrow.x + spot.arrow.w < 30 and spot.arrow.y == 40 and spot.arrow.h == 20, "an arrow in the margin, on that line")
+spot = Point.layout({ x = 30, y = 40, w = 30, h = 20 }, 3, 30)
+check(spot.arrow.x + spot.arrow.w < spot.bar.x, "never over the bar, at the start of a line")
+check(Point.layout({ x = 100, y = 40, w = 30, h = 20 }, 3, 5).arrow == nil, "no arrow without room for it")
+check(Point.layout({ x = 1, y = 0, w = 10, h = 20 }, 3).bar.x == 0, "never off the screen")
 check(Point.layout({ x = 1, y = 0, w = 0, h = 0 }, 3) == nil, "nothing for an empty box")
 
 check(#missing == 0, "every text has its Spanish version" .. (#missing > 0 and (":\n  " .. table.concat(missing, "\n  ")) or ""))

@@ -1,17 +1,22 @@
 <div data-controls>
-  <button type="button" id="tocBtn" class="icon-btn notes-btn" title="{{t "Bookmarks"}}" aria-label="{{t "Bookmarks"}}" aria-pressed="false"><i class="fas fa-list-ul"></i><span id="bookmarkCount" class="notes-count" hidden></span></button>
+  <button type="button" id="tocBtn" class="icon-btn" title="{{t "Contents and bookmarks"}}" aria-label="{{t "Contents and bookmarks"}}" aria-pressed="false"><i class="fas fa-list-ul"></i></button>
   <button type="button" id="searchBtn" class="icon-btn" aria-pressed="false" aria-controls="searchPanel"><i class="fas fa-magnifying-glass"></i></button>
   <button type="button" id="bookmarkBtn" class="icon-btn" aria-pressed="false"><i class="far fa-bookmark"></i></button>
   <button type="button" id="zoomOut" class="icon-btn" title="{{t "Zoom out"}}" aria-label="{{t "Zoom out"}}"><i class="fas fa-magnifying-glass-minus"></i></button>
   <button type="button" id="fit" class="icon-btn" title="{{t "Fit the whole page"}}" aria-label="{{t "Fit the whole page"}}"
     aria-pressed="false"><i class="fas fa-expand"></i></button>
   <button type="button" id="zoomIn" class="icon-btn" title="{{t "Zoom in"}}" aria-label="{{t "Zoom in"}}"><i class="fas fa-magnifying-glass-plus"></i></button>
+  <button type="button" id="notesBtn" class="icon-btn notes-btn" title="{{t "Highlights and notes"}}" aria-label="{{t "Highlights and notes"}}" aria-pressed="false"><i class="fas fa-highlighter"></i><span id="notesCount" class="notes-count" hidden></span></button>
   <a href="/download/{{urlPath book.path}}" class="icon-btn" title="{{t "Download"}}" aria-label="{{t "Download"}}"><i class="fas fa-download"></i></a>
 </div>
 
-<nav class="toc" id="toc" aria-labelledby="bookmarksTitle" hidden>
-  <h2 id="bookmarksTitle">{{t "Bookmarks"}}</h2>
-  <div id="bookmarkList"></div>
+<nav class="toc" id="toc" aria-label="{{t "Contents and bookmarks"}}" hidden>
+  <div class="toc-tabs" role="tablist">
+    <button type="button" role="tab" id="tocTab" aria-selected="true" aria-controls="tocList">{{t "Contents"}}</button>
+    <button type="button" role="tab" id="bookmarkTab" aria-selected="false" aria-controls="bookmarkList" tabindex="-1">{{t "Bookmarks"}}<span class="tab-count" id="bookmarkCount" hidden></span></button>
+  </div>
+  <div id="tocList" role="tabpanel" aria-labelledby="tocTab"></div>
+  <div id="bookmarkList" role="tabpanel" aria-labelledby="bookmarkTab" hidden></div>
 </nav>
 
 <main class="stage">
@@ -19,6 +24,17 @@
   <div id="pages" class="scroll-stage pdf-pages" tabindex="0" role="region" aria-label="{{book.title}}">
     <div id="status" class="loading"><span><i class="fas fa-spinner fa-spin"></i> {{t "Loading…"}}</span></div>
   </div>
+  <div id="selBar" class="sel-bar" role="toolbar" aria-label="{{t "Selected text"}}" hidden>
+    <button type="button" id="selNote" class="sel-action"><i class="far fa-note-sticky"></i><span>{{t "Note"}}</span></button>
+    <button type="button" id="selCopy" class="sel-action" title="{{t "Copy"}}" aria-label="{{t "Copy"}}"><i class="far fa-copy"></i></button>
+  </div>
+  <aside class="notes-panel" id="notesPanel" aria-label="{{t "Highlights and notes"}}" hidden>
+    <header>
+      <h2>{{t "Highlights and notes"}}</h2>
+      <button type="button" id="notesClose" class="icon-btn" title="{{t "Close"}}" aria-label="{{t "Close"}}"><i class="fas fa-xmark"></i></button>
+    </header>
+    <div id="notesList"></div>
+  </aside>
   <aside class="notes-panel search-panel" id="searchPanel" aria-label="{{t "Search in the book"}}" hidden>
     <header>
       <h2>{{t "Search in the book"}}</h2>
@@ -33,12 +49,45 @@
   </aside>
 </main>
 
+<dialog class="note-dialog" id="noteDialog" aria-labelledby="noteTitle">
+  <form id="noteForm">
+    <header class="note-head">
+      <h2 id="noteTitle">{{t "Note"}}</h2>
+      <button type="button" id="noteClose" class="icon-btn" title="{{t "Close"}}" aria-label="{{t "Close"}}"><i class="fas fa-xmark"></i></button>
+    </header>
+    <blockquote id="noteQuote" title="{{t "Show all the text"}}"></blockquote>
+    <div id="noteText" class="note-text"></div>
+    <footer class="note-foot">
+      <div class="note-row">
+        <label class="note-kind"><input type="checkbox" id="noteHighlighted"> {{t "Highlight the words"}}</label>
+        <div id="noteColors"></div>
+        <button type="button" id="noteDelete" class="icon-btn" title="{{t "Delete"}}" aria-label="{{t "Delete"}}"><i class="far fa-trash-can"></i></button>
+      </div>
+      <div class="note-actions">
+        <small class="note-tip muted">{{t "Ctrl+Enter to save"}}</small>
+        <button type="button" id="noteCancel" class="btn">{{t "Cancel"}}</button>
+        <button type="submit" class="btn btn-primary">{{t "Save"}}</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
 <footer class="reader-foot">
-  <span id="pageInfo"></span>
+  <div class="page-jump" id="pageJump">
+    <button type="button" id="pageInfo" class="page-jump-btn" title="{{t "Go to page"}} (G)" aria-label="{{t "Go to page"}}"></button>
+    <form id="pageJumpForm" class="page-jump-form" novalidate hidden>
+      <label class="visually-hidden" for="pageJumpInput">{{t "Go to page"}}</label>
+      <input type="number" id="pageJumpInput" class="input page-jump-input" min="1" inputmode="numeric">
+      <span id="pageJumpTotal" class="page-jump-total"></span>
+    </form>
+  </div>
   <div class="track"><b id="progressBar"></b></div>
 </footer>
 
+<script src="/static/app/markdown.js?v={{v}}"></script>
 <script src="/static/app/notes.js?v={{v}}"></script>
+<script src="/static/reader/highlights.js?v={{v}}"></script>
+<script src="/static/reader/pdf_highlights.js?v={{v}}"></script>
 <script src="/static/reader/tools.js?v={{v}}"></script>
 <div id="pdfData" hidden data-url="/download/{{urlPath book.path}}?inline=1" data-key="{{book.path}}" data-document="{{document}}"></div>
 <script type="module">
@@ -48,16 +97,26 @@
   const { url, key, document: documentId } = document.getElementById('pdfData').dataset;
   const legacyKey = 'opdshelf:pdf:' + key;
   const sync = ReaderSync.create(documentId);
+  const notes = Notes.store(documentId);
   const container = document.getElementById('pages');
   const pageInfo = document.getElementById('pageInfo');
+  const pageJumpForm = document.getElementById('pageJumpForm');
+  const pageJumpInput = document.getElementById('pageJumpInput');
+  const pageJumpTotal = document.getElementById('pageJumpTotal');
+  const toc = document.getElementById('toc');
+  const tocList = document.getElementById('tocList');
 
   let pdf;
   let scale = 1;
   let observer;
+  let renderGen = 0;
   const rendered = new Map();
-  // Search in the book and bookmarks (static/reader/tools.js), set up below
+  const rendering = new Map();
+  // Search in the book, bookmarks, and highlights, set up below
   let tools = null;
+  let highlights = null;
   let shownPage = 0;
+  let savedPage = null;
 
   try {
     pdf = await pdfjsLib.getDocument({ url, isEvalSupported: false }).promise;
@@ -67,12 +126,47 @@
     throw err;
   }
 
+  // ------------------------------------------------------------ drawer & tabs
+  const wide = window.matchMedia('(min-width: 761px)');
+  let refit = () => {};
+  function showToc(open) {
+    toc.hidden = !open;
+    document.getElementById('tocBtn').setAttribute('aria-pressed', open);
+    if (wide.matches) storeSet('opdshelf:toc', open ? '1' : '0');
+    requestAnimationFrame(() => refit());
+  }
+  showToc(wide.matches && storeGet('opdshelf:toc') !== '0');
+  document.getElementById('tocBtn').onclick = () => showToc(toc.hidden);
+  wide.addEventListener('change', () => showToc(wide.matches && storeGet('opdshelf:toc') !== '0'));
+
+  const tabs = [document.getElementById('tocTab'), document.getElementById('bookmarkTab')];
+  function showTab(tab, focus) {
+    tabs.forEach((b) => {
+      const on = b === tab;
+      b.setAttribute('aria-selected', on);
+      b.tabIndex = on ? 0 : -1;
+      document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
+    });
+    storeSet('opdshelf:toc-tab', tab.id);
+    if (focus) tab.focus();
+  }
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => showTab(b));
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); showTab(tabs[1 - i], true); }
+    });
+  });
+  showTab(tabs.find((b) => b.id === storeGet('opdshelf:toc-tab')) || tabs[0]);
+  document.getElementById('bookmarkTab').addEventListener('click', () => { if (tools) tools.update(); });
+
+  // ------------------------------------------------------------ layout & zoom
   const first = await pdf.getPage(1);
   const base = first.getViewport({ scale: 1 });
   // Fit to the width, or the whole page in view (remembered)
   const fitWidth = () => Math.min(2, Math.max(0.5, (container.clientWidth - 32) / base.width));
   const fitPage = () => Math.max(0.3, Math.min(fitWidth(), (container.clientHeight - 32) / base.height));
   let wholePage = storeGet('opdshelf:pdf-fit') === 'page';
+  let zoomMode = wholePage ? 'page' : 'width';
   scale = wholePage ? fitPage() : fitWidth();
   const fitButton = document.getElementById('fit');
   const paintFit = () => {
@@ -83,30 +177,81 @@
   };
   paintFit();
 
+  // ------------------------------------------------------------ page text cache
+  const pageTexts = new Map();
+  async function pageText(number) {
+    if (pageTexts.has(number)) return pageTexts.get(number);
+    const page = await pdf.getPage(number);
+    const content = await page.getTextContent();
+    const result = PdfHighlights.extractPageText(content);
+    pageTexts.set(number, result);
+    return result;
+  }
+
   async function renderPage(wrapper) {
     const number = Number(wrapper.dataset.page);
     if (rendered.get(number) === scale) return;
-    rendered.set(number, scale);
-    const page = await pdf.getPage(number);
-    const viewport = page.getViewport({ scale });
-    const ratio = window.devicePixelRatio || 1;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(viewport.width * ratio);
-    canvas.height = Math.floor(viewport.height * ratio);
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    await page.render({
-      canvasContext: canvas.getContext('2d'),
-      viewport,
-      transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
-    }).promise;
-    wrapper.replaceChildren(canvas);
-    paintHit(wrapper);
+    if (rendering.has(number)) return rendering.get(number);
+    const gen = renderGen;
+    const task = (async () => {
+      try {
+        const page = await pdf.getPage(number);
+        if (gen !== renderGen || !wrapper.isConnected) return;
+        const viewport = page.getViewport({ scale });
+        wrapper.style.width = viewport.width + 'px';
+        wrapper.style.height = viewport.height + 'px';
+        wrapper.style.setProperty('--total-scale-factor', String(viewport.scale));
+
+        const ratio = window.devicePixelRatio || 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width * ratio);
+        canvas.height = Math.floor(viewport.height * ratio);
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        await page.render({
+          canvasContext: canvas.getContext('2d'),
+          viewport,
+          transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
+        }).promise;
+        if (gen !== renderGen || !wrapper.isConnected) return;
+
+        const marks = document.createElement('div');
+        marks.className = 'pdf-marks';
+        const textLayerDiv = document.createElement('div');
+        textLayerDiv.className = 'textLayer';
+        wrapper.replaceChildren(canvas, marks, textLayerDiv);
+        rendered.set(number, scale);
+
+        // Render selectable text layer aligned with the canvas
+        try {
+          const extracted = await pageText(number);
+          if (gen !== renderGen || !wrapper.isConnected) return;
+          const textLayer = new pdfjsLib.TextLayer({
+            textContentSource: extracted.content,
+            container: textLayerDiv,
+            viewport,
+          });
+          await textLayer.render();
+        } catch {
+          // Scanned or textless pages still render cleanly with an empty text layer
+        }
+        if (gen !== renderGen || !wrapper.isConnected) return;
+        paintHit(wrapper);
+        if (highlights) highlights.paintPage(wrapper);
+      } finally {
+        if (rendering.get(number) === task) rendering.delete(number);
+      }
+    })();
+    rendering.set(number, task);
+    return task;
   }
 
   function build(keepPage) {
+    renderGen++;
     if (observer) observer.disconnect();
     rendered.clear();
+    rendering.clear();
+    if (highlights) highlights.clearSelection();
     container.replaceChildren();
     for (let i = 1; i <= pdf.numPages; i++) {
       const wrapper = document.createElement('div');
@@ -114,6 +259,7 @@
       wrapper.className = 'pdf-page';
       wrapper.style.width = base.width * scale + 'px';
       wrapper.style.height = base.height * scale + 'px';
+      wrapper.style.setProperty('--total-scale-factor', String(scale));
       container.append(wrapper);
     }
     observer = new IntersectionObserver((entries) => {
@@ -137,93 +283,190 @@
 
   function goTo(number) {
     const el = container.querySelector(`[data-page="${number}"]`);
-    if (el) container.scrollTop = el.offsetTop - 16;
+    if (el) container.scrollTop = Math.max(0, el.offsetTop - 16);
   }
 
-  // Saved once the page changes, as KOReader does: the page number from 1
-  let savedPage = null;
-  container.addEventListener('scroll', () => {
-    const page = currentPage();
-    showPage(page);
-    if (tools && page !== shownPage) { shownPage = page; tools.update(); }
+  function saveProgress(page) {
     if (savedPage !== null && page !== savedPage) {
       savedPage = page;
       sync.save({ progress: String(page), percentage: page / pdf.numPages });
     }
+  }
+
+  function jumpToPage(number) {
+    const target = PdfHighlights.clampPage(number, pdf.numPages);
+    if (!target) return;
+    goTo(target);
+    showPage(target);
+    markChapter(target);
+    if (tools && target !== shownPage) { shownPage = target; tools.update(); }
+    saveProgress(target);
+  }
+
+  // Saved once the page changes, as KOReader does: the page number from 1
+  container.addEventListener('scroll', () => {
+    const page = currentPage();
+    showPage(page);
+    markChapter(page);
+    if (tools && page !== shownPage) { shownPage = page; tools.update(); }
+    saveProgress(page);
   }, { passive: true });
 
   fitButton.onclick = () => {
     const p = currentPage();
     wholePage = !wholePage;
+    zoomMode = wholePage ? 'page' : 'width';
     storeSet('opdshelf:pdf-fit', wholePage ? 'page' : 'width');
     scale = wholePage ? fitPage() : fitWidth();
     paintFit();
     build(p);
   };
-  document.getElementById('zoomIn').onclick = () => { const p = currentPage(); scale = Math.min(4, scale * 1.2); build(p); };
-  document.getElementById('zoomOut').onclick = () => { const p = currentPage(); scale = Math.max(0.3, scale / 1.2); build(p); };
+  document.getElementById('zoomIn').onclick = () => { const p = currentPage(); zoomMode = 'custom'; scale = Math.min(4, scale * 1.2); build(p); };
+  document.getElementById('zoomOut').onclick = () => { const p = currentPage(); zoomMode = 'custom'; scale = Math.max(0.3, scale / 1.2); build(p); };
+
+  refit = () => {
+    if (zoomMode === 'custom') return;
+    const next = zoomMode === 'page' ? fitPage() : fitWidth();
+    if (Math.abs(next - scale) > 0.01) {
+      const p = currentPage();
+      scale = next;
+      build(p);
+    }
+  };
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (zoomMode === 'custom') return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(refit, 150);
+  });
 
   function showPage(page) {
     pageInfo.textContent = t('Page {page} of {total}', { page, total: pdf.numPages });
     document.getElementById('progressBar').style.width = Math.round((page / pdf.numPages) * 100) + '%';
   }
 
-  // ------------------------------------------------------------ search and bookmarks
-  // The text of a page, and for each character the text item it is in
-  const pageTexts = new Map();
-  async function pageText(number) {
-    if (pageTexts.has(number)) return pageTexts.get(number);
-    const page = await pdf.getPage(number);
-    const content = await page.getTextContent();
-    let text = '';
-    const at = [];
-    const items = content.items.filter((item) => typeof item.str === 'string');
-    items.forEach((item, i) => {
-      for (let c = 0; c < item.str.length; c++) { text += item.str[c]; at.push([i, c]); }
-      // Items of one line are kept apart by a space, unless the next one starts with one or with punctuation
-      const next = items[i + 1] && items[i + 1].str;
-      const gap = item.hasEOL ? '\n' : (item.str && next && !/\s$/.test(item.str) && !/^[\s.,;:!?)\]»”’]/.test(next) ? ' ' : '');
-      if (gap) { text += gap; at.push([i, item.str.length]); }
-    });
-    const result = { text, at, items };
-    pageTexts.set(number, result);
-    return result;
+  // ------------------------------------------------------------ jump to page
+  function openPageJump() {
+    pageInfo.hidden = true;
+    pageJumpForm.hidden = false;
+    pageJumpInput.max = String(pdf.numPages);
+    pageJumpInput.value = String(currentPage());
+    pageJumpTotal.textContent = '/ ' + pdf.numPages;
+    pageJumpInput.focus();
+    pageJumpInput.select();
   }
+  function closePageJump(restoreFocus) {
+    if (pageJumpForm.hidden) return;
+    pageJumpForm.hidden = true;
+    pageInfo.hidden = false;
+    if (restoreFocus) container.focus({ preventScroll: true });
+  }
+  pageInfo.addEventListener('click', openPageJump);
+  pageJumpForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const target = PdfHighlights.clampPage(pageJumpInput.value, pdf.numPages);
+    closePageJump(true);
+    if (target) jumpToPage(target);
+  });
+  pageJumpInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePageJump(true); }
+  });
+  pageJumpInput.addEventListener('blur', () => closePageJump(false));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !toc.hidden && !wide.matches
+      && document.getElementById('searchPanel').hidden
+      && document.getElementById('notesPanel').hidden
+      && !document.querySelector('dialog[open]')) {
+      showToc(false);
+      return;
+    }
+    if ((e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+      e.preventDefault();
+      openPageJump();
+    }
+  });
+
+  // ------------------------------------------------------------ outline (TOC)
+  const outlineEntries = [];
+  async function resolveDestPage(dest) {
+    try {
+      let resolved = dest;
+      if (typeof resolved === 'string') resolved = await pdf.getDestination(resolved);
+      if (!Array.isArray(resolved) || resolved[0] == null) return null;
+      const ref = resolved[0];
+      const idx = typeof ref === 'number' ? ref : await pdf.getPageIndex(ref);
+      return PdfHighlights.clampPage(idx + 1, pdf.numPages);
+    } catch {
+      return null;
+    }
+  }
+  function chapterOf(page) {
+    const idx = PdfHighlights.activeOutlineIndex(outlineEntries, page);
+    return idx >= 0 ? outlineEntries[idx].title : '';
+  }
+  function markChapter(page) {
+    if (!outlineEntries.length) return;
+    const active = PdfHighlights.activeOutlineIndex(outlineEntries, page);
+    outlineEntries.forEach((entry, i) => {
+      entry.button.setAttribute('aria-current', i === active ? 'true' : 'false');
+    });
+  }
+  async function loadOutline() {
+    try {
+      const outline = await pdf.getOutline();
+      if (!outline || !outline.length) {
+        tocList.textContent = t('This book has no table of contents.');
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      const add = async (items, depth) => {
+        for (const item of items) {
+          const title = (item.title || '').trim();
+          const page = item.dest ? await resolveDestPage(item.dest) : null;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = title || (page ? t('Page {n}', { n: page }) : '');
+          button.style.setProperty('--depth', depth);
+          button.setAttribute('aria-current', 'false');
+          if (page) {
+            button.dataset.page = String(page);
+            button.onclick = () => {
+              jumpToPage(page);
+              if (!wide.matches) showToc(false);
+              container.focus({ preventScroll: true });
+            };
+            outlineEntries.push({ button, page, title: button.textContent });
+          } else {
+            button.disabled = true;
+          }
+          frag.append(button);
+          if (item.items && item.items.length) await add(item.items, depth + 1);
+        }
+      };
+      await add(outline, 0);
+      tocList.replaceChildren(frag);
+      markChapter(currentPage());
+    } catch {
+      tocList.textContent = t('This book has no table of contents.');
+    }
+  }
+
+  // ------------------------------------------------------------ search, bookmarks & highlights
   let hit = null;
   const measure = document.createElement('canvas').getContext('2d');
-  // The boxes of the match on its page: part of each text item it covers
-  async function hitBoxes(h) {
-    const page = await pdf.getPage(h.page);
+  async function boxesFor(pageNum, range) {
+    const page = await pdf.getPage(pageNum);
     const viewport = page.getViewport({ scale });
-    const { at, items } = await pageText(h.page);
-    const boxes = [];
-    const parts = new Map();
-    for (let k = h.start; k < h.end; k++) {
-      const [i, c] = at[k];
-      const p = parts.get(i) || { from: c, to: c };
-      p.from = Math.min(p.from, c);
-      p.to = Math.max(p.to, c + 1);
-      parts.set(i, p);
-    }
-    parts.forEach((p, i) => {
-      const item = items[i];
-      if (!item.str) return;
-      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-      const height = Math.hypot(tx[2], tx[3]);
-      const width = item.width * viewport.scale;
-      // Where the characters fall in the item, measured in a similar font
-      measure.font = '100px sans-serif';
-      const all = measure.measureText(item.str).width || 1;
-      const x0 = (measure.measureText(item.str.slice(0, p.from)).width / all) * width;
-      const x1 = (measure.measureText(item.str.slice(0, p.to)).width / all) * width;
-      boxes.push({ left: tx[4] + x0, top: tx[5] - height, width: Math.max(2, x1 - x0), height: height * 1.15 });
-    });
-    return boxes;
+    const extracted = await pageText(pageNum);
+    return PdfHighlights.boxesForRange(range, extracted, viewport, pdfjsLib.Util, measure);
   }
   async function paintHit(wrapper) {
     wrapper.querySelectorAll('.pdf-hit').forEach((b) => b.remove());
     if (!hit || Number(wrapper.dataset.page) !== hit.page) return;
-    const boxes = await hitBoxes(hit);
+    const boxes = await boxesFor(hit.page, hit);
     boxes.forEach((b) => {
       const mark = document.createElement('span');
       mark.className = 'pdf-hit';
@@ -232,15 +475,24 @@
     });
     return boxes;
   }
-  const toc = document.getElementById('toc');
-  function showList(open) {
-    toc.hidden = !open;
-    document.getElementById('tocBtn').setAttribute('aria-pressed', open);
-  }
-  document.getElementById('tocBtn').onclick = () => showList(toc.hidden);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !toc.hidden && !window.matchMedia('(min-width: 761px)').matches) showList(false);
+
+  highlights = PdfHighlights.mount({
+    container,
+    notes,
+    numPages: () => pdf.numPages,
+    getPageText: pageText,
+    getBoxes: boxesFor,
+    chapterOf,
+    ensurePage: renderPage,
+    onJump: (page) => {
+      showPage(page);
+      markChapter(page);
+      if (tools && page !== shownPage) { shownPage = page; tools.update(); }
+      saveProgress(page);
+    },
+    onResize: () => refit(),
   });
+
   tools = ReaderTools.mount({
     documentId,
     sections: () => pdf.numPages,
@@ -274,12 +526,13 @@
       const page = currentPage();
       let text = '';
       try { text = (await pageText(page)).text.replace(/\s+/g, ' ').trim().slice(0, 160); } catch { }
-      return { pos0: String(page), page, percentage: page / pdf.numPages, text };
+      return { pos0: String(page), page, chapter: chapterOf(page), percentage: page / pdf.numPages, text };
     },
     isHere: (b) => Number(b.page || b.pos0) === currentPage(),
-    goTo: (b) => goTo(Math.min(pdf.numPages, Math.max(1, Number(b.page || b.pos0) || 1))),
+    goTo: (b) => jumpToPage(Number(b.page || b.pos0) || 1),
     where: (b) => t('Page {page} of {total}', { page: b.page || b.pos0, total: pdf.numPages }),
-    closeList: () => showList(false),
+    closeList: () => showToc(false),
+    resize: () => refit(),
   });
 
   const { record, from } = await sync.load();
@@ -290,10 +543,13 @@
   showPage(currentPage());
   tools.update();
   savedPage = startPage;
+  // Load embedded outline and highlights asynchronously so initial rendering is never blocked
+  loadOutline();
+  notes.load().then(() => highlights.openFromHash());
   if (from) ReaderSync.toast(t('Continuing from {device} (page {page})', { device: from, page: startPage }));
   sync.follow((remote) => ReaderSync.remoteToast(remote, () => {
     const page = Math.min(pdf.numPages, Math.max(1, Math.round(Number(remote.progress) || remote.percentage * pdf.numPages) || 1));
     savedPage = page;
     goTo(page);
-  }));
+  }), { annotations: (list) => notes.applyRemote(list), resync: () => notes.load() });
 </script>

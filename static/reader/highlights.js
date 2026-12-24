@@ -17,15 +17,203 @@
   const squeeze = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const strip = (s) => (s || '').replace(/\s+/g, '');
 
-  function mount(o) {
-    const { book, rendition, notes, chapterOf, percentageOf } = o;
+  const isNote = (a) => a && a.kind === 'note';
+
+  // Shared UI for the selection bar (#selBar), Markdown note dialog (#noteDialog),
+  // side panel (#notesPanel), badge count (#notesCount) and #note=<id> deep links.
+  // Used by both the EPUB reader (ReaderHighlights.mount) and the PDF reader (PdfHighlights.mount).
+  function mountUI(o) {
+    const { notes, goTo } = o;
     const bar = document.getElementById('selBar');
     const panel = document.getElementById('notesPanel');
     const notesBtn = document.getElementById('notesBtn');
     const count = document.getElementById('notesCount');
     const dialog = document.getElementById('noteDialog');
+
+    function updateCount() {
+      const n = notes.list().length;
+      count.textContent = n ? String(n) : '';
+      count.hidden = !n;
+    }
+
+    function saveSelection(color, note, kind = 'highlight') {
+      const draft = o.describeSelection();
+      if (!draft) return null;
+      const a = notes.save({ ...draft, color, note: note || '', kind });
+      o.clearSelection();
+      return a;
+    }
+
+    const colors = Notes.swatches(storeGet('opdshelf:hl-color') || 'yellow', (c) => {
+      storeSet('opdshelf:hl-color', c);
+      saveSelection(c);
+    });
+    bar.prepend(colors);
+
+    function showBar() {
+      const current = storeGet('opdshelf:hl-color') || 'yellow';
+      colors.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === current));
+      bar.hidden = false;
+    }
+    function hideBar() {
+      bar.hidden = true;
+    }
+
+    document.getElementById('selNote').onclick = () => {
+      const draft = o.describeSelection();
+      if (!draft) return;
+      const saved = o.captureSelection ? o.captureSelection() : null;
+      // A note on the words, not highlighted unless chosen in the dialog
+      edit(
+        { ...draft, color: storeGet('opdshelf:hl-color') || 'yellow', note: '', kind: 'note' },
+        true,
+        saved !== null && o.restoreSelection ? () => o.restoreSelection(saved) : null,
+      );
+    };
+    document.getElementById('selCopy').onclick = async () => {
+      const text = o.getSelectionText ? o.getSelectionText() : (o.describeSelection() || {}).text;
+      if (!text) return;
+      try { await navigator.clipboard.writeText(text); ReaderSync.toast(t('Copied')); } catch { }
+      o.clearSelection();
+    };
+
+    // ------------------------------------------------------------ note dialog
+
+    const quote = document.getElementById('noteQuote');
+    const del = document.getElementById('noteDelete');
+    const marked = document.getElementById('noteHighlighted');
+    const colorRow = document.getElementById('noteColors');
+    let editing = null;
+    let editColor = 'yellow';
+    let onSaveDraft = null;
+    let dialogColors = null;
+    const text = Markdown.editor(document.getElementById('noteText'), {
+      placeholder: t('Write a note… Type / for headings, lists and more'),
+      label: t('Note'),
+      onSubmit: () => document.getElementById('noteForm').requestSubmit(),
+    });
+    function showKind() {
+      const highlighted = marked.checked;
+      colorRow.hidden = !highlighted;
+      quote.classList.toggle('is-note', !highlighted);
+      quote.dataset.color = editColor;
+      document.getElementById('noteTitle').textContent = editing && editing.isNew
+        ? (highlighted ? t('New highlight') : t('New note'))
+        : (highlighted ? (editing && editing.note ? t('Edit note') : t('Highlight')) : t('Edit note'));
+    }
+    marked.addEventListener('change', showKind);
+    function edit(a, isNew, beforeSave) {
+      if (!a) return;
+      editing = { ...a, isNew: Boolean(isNew) };
+      onSaveDraft = beforeSave || null;
+      editColor = a.color || 'yellow';
+      quote.textContent = squeeze(a.text);
+      quote.classList.remove('open');
+      text.set(a.note || '');
+      marked.checked = !isNote(a);
+      del.hidden = Boolean(isNew);
+      del.title = isNote(a) ? t('Delete note') : t('Delete highlight');
+      del.setAttribute('aria-label', del.title);
+      const picks = Notes.PICK.includes(editColor) ? Notes.PICK : Notes.PICK.concat(editColor);
+      const fresh = Notes.swatches(editColor, (c) => {
+        editColor = c;
+        fresh.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === c));
+        showKind();
+      }, picks);
+      if (dialogColors) dialogColors.replaceWith(fresh); else colorRow.append(fresh);
+      dialogColors = fresh;
+      showKind();
+      dialog.showModal();
+      setTimeout(() => text.focus(), 0);
+    }
+    document.getElementById('noteForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!editing) return;
+      const { isNew, ...a } = editing;
+      const kind = marked.checked ? 'highlight' : 'note';
+      const note = text.value().trim();
+      if (kind === 'note' && !note) {
+        // A note needs words: an empty one is a plain highlight, or nothing
+        ReaderSync.toast(t('Write the note, or tick "Highlight the words"'));
+        text.focus();
+        return;
+      }
+      if (isNew) {
+        if (onSaveDraft) onSaveDraft();
+        if (!saveSelection(editColor, note, kind)) {
+          notes.save({ ...a, color: editColor, note, kind });
+          o.clearSelection();
+        }
+      } else {
+        notes.save({ ...a, color: editColor, note, kind, style: kind === 'note' ? 'underscore' : (isNote(a) ? 'lighten' : a.style) });
+      }
+      editing = null;
+      dialog.close();
+    });
+    document.getElementById('noteCancel').onclick = () => { editing = null; dialog.close(); };
+    document.getElementById('noteClose').onclick = () => { editing = null; dialog.close(); };
+    // Long passages show three lines; a click shows them all
+    quote.addEventListener('click', () => quote.classList.toggle('open'));
+    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) document.querySelector('.note-tip').textContent = t('⌘+Enter to save');
+    // A click on the dimmed page closes the dialog, unless a note was written
+    // in it (a click that started inside, selecting its text, does not count)
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = e.target === dialog; });
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog || !pressedOutside || !editing) return;
+      if (text.value().trim() !== (editing.note || '').trim()) return;
+      editing = null;
+      dialog.close();
+    });
+    del.onclick = () => {
+      if (!editing) return;
+      const gone = notes.remove(editing.id);
+      editing = null;
+      dialog.close();
+      if (gone) ReaderSync.toast(isNote(gone) ? t('Note deleted') : t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
+    };
+
+    // ------------------------------------------------------------ side panel
+
+    const wide = window.matchMedia('(min-width: 761px)');
+    const list = Notes.view(document.getElementById('notesList'), notes, {
+      compact: true,
+      open: (a) => { if (!wide.matches) showPanel(false); goTo(a); },
+      toast: (message, action) => ReaderSync.toast(message, action),
+    });
+    function showPanel(open) {
+      if (open) document.dispatchEvent(new CustomEvent('readerpanel', { detail: { name: 'notes' } }));
+      panel.hidden = !open;
+      notesBtn.setAttribute('aria-pressed', open);
+      if (open) list.paint();
+      if (o.onResize) requestAnimationFrame(o.onResize);
+    }
+    notesBtn.onclick = () => showPanel(panel.hidden);
+    document.getElementById('notesClose').onclick = () => showPanel(false);
+    document.addEventListener('readerpanel', (e) => { if (e.detail.name !== 'notes' && !panel.hidden) showPanel(false); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !panel.hidden && !dialog.open) showPanel(false);
+    });
+
+    function openFromHash() {
+      const m = /(?:^|[#&])note=([\w-]+)/.exec(location.hash);
+      if (!m) return false;
+      const a = notes.get(m[1]);
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (!a || a.deleted) return false;
+      goTo(a);
+      return true;
+    }
+
+    updateCount();
+    return { bar, panel, dialog, showBar, hideBar, edit, updateCount, showPanel, openFromHash };
+  }
+
+  function mount(o) {
+    const { book, rendition, notes, chapterOf, percentageOf } = o;
     const placed = new Map(); // id -> { cfi, look }
     let selection = null;
+    let ui = null;
 
     // ------------------------------------------------------------ placing
 
@@ -77,8 +265,6 @@
       return fits() ? range : null;
     }
 
-    const isNote = (a) => a.kind === 'note';
-
     function look(a) {
       return [a.kind, a.color, a.style, document.getElementById('reader').dataset.paper].join(':');
     }
@@ -86,7 +272,7 @@
     function draw(a, cfi) {
       const paper = document.getElementById('reader').dataset.paper;
       const fill = FILL[a.color] || FILL.yellow;
-      const onClick = (e) => { if (e && e.preventDefault) e.preventDefault(); edit(notes.get(a.id)); };
+      const onClick = (e) => { if (e && e.preventDefault) e.preventDefault(); ui.edit(notes.get(a.id)); };
       const cls = 'hl-mark';
       if (isNote(a)) {
         rendition.annotations.underline(cfi, { id: a.id }, onClick, 'hl-note-mark', { 'stroke-opacity': 1 });
@@ -140,9 +326,7 @@
         unplace(a.id);
         draw(a, cfi);
       });
-      const n = list.length;
-      count.textContent = n ? String(n) : '';
-      count.hidden = !n;
+      if (ui) ui.updateCount();
     }
 
     // epub.js draws the marks when a chapter is put on screen, before the page's
@@ -225,39 +409,23 @@
         try { selection.contents.window.getSelection().removeAllRanges(); } catch { }
       }
       selection = null;
-      bar.hidden = true;
+      ui.hideBar();
     }
 
-    function highlight(color, note, kind = 'highlight') {
-      if (!selection) return null;
-      const a = notes.save({ ...describe(selection.cfiRange, selection.contents), color, note: note || '', kind });
-      clearSelection();
-      return a;
-    }
-
-    const colors = Notes.swatches(storeGet('opdshelf:hl-color') || 'yellow', (c) => {
-      storeSet('opdshelf:hl-color', c);
-      highlight(c);
+    ui = mountUI({
+      notes,
+      goTo,
+      describeSelection: () => (selection ? describe(selection.cfiRange, selection.contents) : null),
+      getSelectionText: () => (selection ? squeeze(selection.contents.range(selection.cfiRange).toString()) : ''),
+      clearSelection,
+      captureSelection: () => selection,
+      restoreSelection: (sel) => { selection = sel; },
+      onResize: () => { if (rendition.manager) rendition.resize(); },
     });
-    bar.prepend(colors);
-    document.getElementById('selNote').onclick = () => {
-      if (!selection) return;
-      const draft = describe(selection.cfiRange, selection.contents);
-      const sel = selection;
-      // A note on the words, not highlighted unless chosen in the dialog
-      edit({ ...draft, color: storeGet('opdshelf:hl-color') || 'yellow', note: '', kind: 'note' }, true, () => { selection = sel; });
-    };
-    document.getElementById('selCopy').onclick = async () => {
-      if (!selection) return;
-      const text = squeeze(selection.contents.range(selection.cfiRange).toString());
-      try { await navigator.clipboard.writeText(text); ReaderSync.toast(t('Copied')); } catch { }
-      clearSelection();
-    };
 
     function showBar(cfiRange, contents) {
       selection = { cfiRange, contents };
-      colors.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === (storeGet('opdshelf:hl-color') || 'yellow')));
-      bar.hidden = false;
+      ui.showBar();
     }
     rendition.on('selected', (cfiRange, contents) => { if (!extending) showBar(cfiRange, contents); });
 
@@ -318,13 +486,13 @@
       if (!selection) return;
       setTimeout(() => {
         const s = selection && selection.contents.window.getSelection();
-        if (!s || s.isCollapsed) { selection = null; bar.hidden = true; }
+        if (!s || s.isCollapsed) { selection = null; ui.hideBar(); }
       }, 300);
     });
-    rendition.on('relocated', () => { if (!dialog.open) clearSelection(); });
+    rendition.on('relocated', () => { if (!ui.dialog.open) clearSelection(); });
     // Escape lets go of the selected words
     const onEscape = (e) => {
-      if (e.key !== 'Escape' || !selection || dialog.open) return;
+      if (e.key !== 'Escape' || !selection || ui.dialog.open) return;
       if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
       clearSelection();
       e.stopImmediatePropagation();
@@ -332,138 +500,15 @@
     document.addEventListener('keydown', onEscape, true);
     rendition.on('keydown', onEscape);
 
-    // ------------------------------------------------------------ note dialog
-
-    const quote = document.getElementById('noteQuote');
-    const del = document.getElementById('noteDelete');
-    const marked = document.getElementById('noteHighlighted');
-    const colorRow = document.getElementById('noteColors');
-    let editing = null;
-    let editColor = 'yellow';
-    let onSaveDraft = null;
-    let dialogColors = null;
-    const text = Markdown.editor(document.getElementById('noteText'), {
-      placeholder: t('Write a note… Type / for headings, lists and more'),
-      label: t('Note'),
-      onSubmit: () => document.getElementById('noteForm').requestSubmit(),
-    });
-    function showKind() {
-      const highlighted = marked.checked;
-      colorRow.hidden = !highlighted;
-      quote.classList.toggle('is-note', !highlighted);
-      quote.dataset.color = editColor;
-      document.getElementById('noteTitle').textContent = editing && editing.isNew
-        ? (highlighted ? t('New highlight') : t('New note'))
-        : (highlighted ? (editing && editing.note ? t('Edit note') : t('Highlight')) : t('Edit note'));
-    }
-    marked.addEventListener('change', showKind);
-    function edit(a, isNew, beforeSave) {
-      if (!a) return;
-      editing = { ...a, isNew: Boolean(isNew) };
-      onSaveDraft = beforeSave || null;
-      editColor = a.color || 'yellow';
-      quote.textContent = squeeze(a.text);
-      quote.classList.remove('open');
-      text.set(a.note || '');
-      marked.checked = !isNote(a);
-      del.hidden = Boolean(isNew);
-      del.title = isNote(a) ? t('Delete note') : t('Delete highlight');
-      del.setAttribute('aria-label', del.title);
-      const picks = Notes.PICK.includes(editColor) ? Notes.PICK : Notes.PICK.concat(editColor);
-      const fresh = Notes.swatches(editColor, (c) => {
-        editColor = c;
-        fresh.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === c));
-        showKind();
-      }, picks);
-      if (dialogColors) dialogColors.replaceWith(fresh); else colorRow.append(fresh);
-      dialogColors = fresh;
-      showKind();
-      dialog.showModal();
-      setTimeout(() => text.focus(), 0);
-    }
-    document.getElementById('noteForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (!editing) return;
-      const { isNew, ...a } = editing;
-      const kind = marked.checked ? 'highlight' : 'note';
-      const note = text.value().trim();
-      if (kind === 'note' && !note) {
-        // A note needs words: an empty one is a plain highlight, or nothing
-        ReaderSync.toast(t('Write the note, or tick "Highlight the words"'));
-        text.focus();
-        return;
-      }
-      if (isNew) {
-        if (onSaveDraft) onSaveDraft();
-        highlight(editColor, note, kind);
-      } else {
-        notes.save({ ...a, color: editColor, note, kind, style: kind === 'note' ? 'underscore' : (isNote(a) ? 'lighten' : a.style) });
-      }
-      editing = null;
-      dialog.close();
-    });
-    document.getElementById('noteCancel').onclick = () => { editing = null; dialog.close(); };
-    document.getElementById('noteClose').onclick = () => { editing = null; dialog.close(); };
-    // Long passages show three lines; a click shows them all
-    quote.addEventListener('click', () => quote.classList.toggle('open'));
-    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) document.querySelector('.note-tip').textContent = t('⌘+Enter to save');
-    // A click on the dimmed page closes the dialog, unless a note was written
-    // in it (a click that started inside, selecting its text, does not count)
-    let pressedOutside = false;
-    dialog.addEventListener('pointerdown', (e) => { pressedOutside = e.target === dialog; });
-    dialog.addEventListener('click', (e) => {
-      if (e.target !== dialog || !pressedOutside || !editing) return;
-      if (text.value().trim() !== (editing.note || '').trim()) return;
-      editing = null;
-      dialog.close();
-    });
-    del.onclick = () => {
-      if (!editing) return;
-      const gone = notes.remove(editing.id);
-      editing = null;
-      dialog.close();
-      if (gone) ReaderSync.toast(isNote(gone) ? t('Note deleted') : t('Highlight deleted'), { label: t('Undo'), run: () => notes.restore(gone) });
-    };
-
-    // ------------------------------------------------------------ side panel
-
-    const wide = window.matchMedia('(min-width: 761px)');
-    const list = Notes.view(document.getElementById('notesList'), notes, {
-      compact: true,
-      open: (a) => { if (!wide.matches) showPanel(false); goTo(a); },
-      toast: (message, action) => ReaderSync.toast(message, action),
-    });
-    function showPanel(open) {
-      if (open) document.dispatchEvent(new CustomEvent('readerpanel', { detail: { name: 'notes' } }));
-      panel.hidden = !open;
-      notesBtn.setAttribute('aria-pressed', open);
-      if (open) list.paint();
-      requestAnimationFrame(() => { if (rendition.manager) rendition.resize(); });
-    }
-    notesBtn.onclick = () => showPanel(panel.hidden);
-    document.getElementById('notesClose').onclick = () => showPanel(false);
-    document.addEventListener('readerpanel', (e) => { if (e.detail.name !== 'notes' && !panel.hidden) showPanel(false); });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !panel.hidden && !dialog.open) showPanel(false);
-    });
-
     refresh();
     return {
       refresh,
       goTo,
       selection: () => selection,
       clearSelection,
-      openFromHash() {
-        const m = /(?:^|[#&])note=([\w-]+)/.exec(location.hash);
-        if (!m) return false;
-        const a = notes.get(m[1]);
-        history.replaceState(history.state, '', location.pathname + location.search);
-        if (!a || a.deleted) return false;
-        goTo(a);
-        return true;
-      },
+      openFromHash: ui.openFromHash,
     };
   }
 
-  window.ReaderHighlights = { mount };
+  window.ReaderHighlights = { mount, mountUI, FILL };
 })();

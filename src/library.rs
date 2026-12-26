@@ -233,7 +233,8 @@ impl Snapshot {
 struct CacheEntry {
     size: u64,
     modified: SystemTime,
-    meta: BookMeta,
+    /// Cache rejected ZIPs too, so rescans don't reopen them on a network share.
+    meta: Option<BookMeta>,
 }
 
 #[derive(Clone)]
@@ -426,7 +427,7 @@ impl Library {
         let lib = self.clone();
         tokio::task::spawn_blocking(move || {
             let stat = std::fs::metadata(&path).ok()?;
-            Some(lib.load(&rel, &path, &stat))
+            lib.load(&rel, &path, &stat)
         })
         .await
         .ok()
@@ -459,6 +460,7 @@ impl Library {
         }
 
         let mut books = Vec::new();
+        let mut seen = HashSet::new();
         let mut folders = BTreeSet::new();
         let walker = WalkDir::new(&self.root)
             .follow_links(true)
@@ -485,16 +487,15 @@ impl Library {
                 folders.insert(rel);
             } else if self.is_allowed(&rel) {
                 if let Ok(stat) = entry.metadata() {
-                    books.push(self.load(&rel, entry.path(), &stat));
+                    if let Some(book) = self.load(&rel, entry.path(), &stat) {
+                        books.push(book);
+                    }
+                    seen.insert(rel);
                 }
             }
         }
 
-        let seen: HashSet<&str> = books.iter().map(|b| b.path.as_str()).collect();
-        self.cache
-            .lock()
-            .unwrap()
-            .retain(|path, _| seen.contains(path.as_str()));
+        self.cache.lock().unwrap().retain(|path, _| seen.contains(path));
 
         Snapshot {
             books,
@@ -508,41 +509,39 @@ impl Library {
         let lib = self.clone();
         tokio::task::spawn_blocking(move || {
             let stat = std::fs::metadata(&path).ok()?;
-            Some(lib.raw_meta(&rel, &path, &stat))
+            lib.raw_meta(&rel, &path, &stat)
         })
         .await
         .ok()
         .flatten()
     }
 
-    fn raw_meta(&self, rel: &str, path: &Path, stat: &std::fs::Metadata) -> BookMeta {
+    fn raw_meta(&self, rel: &str, path: &Path, stat: &std::fs::Metadata) -> Option<BookMeta> {
         let modified = stat.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let size = stat.len();
-        let cached = {
-            let cache = self.cache.lock().unwrap();
-            cache
-                .get(rel)
-                .filter(|e| e.size == size && e.modified == modified)
-                .map(|e| e.meta.clone())
-        };
-        cached.unwrap_or_else(|| {
-            let meta = metadata::read_metadata(path);
-            self.cache.lock().unwrap().insert(
-                rel.to_string(),
-                CacheEntry {
-                    size,
-                    modified,
-                    meta: meta.clone(),
-                },
-            );
-            meta
-        })
+        if let Some(entry) = self.cache.lock().unwrap().get(rel) {
+            if entry.size == size && entry.modified == modified {
+                return entry.meta.clone();
+            }
+        }
+        let meta = metadata::read_book_metadata(path);
+        self.cache.lock().unwrap().insert(
+            rel.to_string(),
+            CacheEntry {
+                size,
+                modified,
+                meta: meta.clone(),
+            },
+        );
+        meta
     }
 
-    fn load(&self, rel: &str, path: &Path, stat: &std::fs::Metadata) -> Book {
+    fn load(&self, rel: &str, path: &Path, stat: &std::fs::Metadata) -> Option<Book> {
         let modified = stat.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let size = stat.len();
-        let mut meta = self.raw_meta(rel, path, stat);
+        let mut meta = self.raw_meta(rel, path, stat)?;
+        // A custom cover must not change whether a ZIP is a comic.
+        let readable = is_readable(rel, &meta);
 
         let edited = match self.store.get(rel) {
             Some(edit) => {
@@ -553,8 +552,8 @@ impl Library {
         };
 
         let mime = mime_for(rel);
-        Book {
-            readable: is_readable(rel, &meta),
+        Some(Book {
+            readable,
             edited,
             article: self.articles.as_deref().is_some_and(|f| paths::is_within(rel, f)),
             path: rel.to_string(),
@@ -568,7 +567,7 @@ impl Library {
             has_cover: meta.cover.is_some(),
             mime,
             meta,
-        }
+        })
     }
 }
 
@@ -576,7 +575,7 @@ impl Library {
 fn is_readable(rel: &str, meta: &BookMeta) -> bool {
     match paths::extension(rel).as_str() {
         "epub" | "kepub" | "pdf" | "txt" | "cbz" => true,
-        // Plain ZIPs are readable when they hold images (comics)
+        // Of the accepted ZIPs, only comics have page images; FB2 books don't.
         "zip" => matches!(meta.cover, Some(CoverSource::ZipEntry { .. })),
         ext if archive::is_archive_comic(&format!("x.{ext}")) => archive::bsdtar_available(),
         _ => false,
@@ -655,6 +654,85 @@ mod tests {
         assert_eq!(snapshot.subfolders(""), vec!["Saga"]);
         assert_eq!(snapshot.count_under("Saga"), 1);
         assert_eq!(snapshot.in_folder("").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn plain_zips_must_be_comics_or_fb2_books() {
+        use crate::metadata::tests::write_zip;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_zip(
+            &root.join("pages.ZIP"),
+            &[
+                ("issue/02.JPG", b"2"),
+                ("issue/01.webp", b"1"),
+                ("issue/credits.txt", b"credits"),
+                ("__MACOSX/._01.webp", b"x"),
+                (".DS_Store", b"x"),
+                ("Thumbs.db", b"x"),
+            ],
+        );
+        write_zip(
+            &root.join("single.zip"),
+            &[
+                ("issue/ComicInfo.XML", b"<ComicInfo><Title>Strip</Title></ComicInfo>"),
+                ("issue/page.png", b"1"),
+            ],
+        );
+        let novel = b"<FictionBook><description><title-info><book-title>Novel</book-title></title-info>\
+                      </description></FictionBook>";
+        write_zip(&root.join("novel.zip"), &[("novel.FB2", novel)]);
+        write_zip(&root.join("one.cbz"), &[("1.png", b"1")]);
+        write_zip(&root.join("preview.zip"), &[("cover.jpg", b"1")]);
+        write_zip(&root.join("empty.zip"), &[("ComicInfo.xml", b"<ComicInfo/>")]);
+        write_zip(
+            &root.join("notes.zip"),
+            &[("notes.txt", b"x"), ("info.md", b"x"), ("a.jpg", b"x"), ("b.jpg", b"x")],
+        );
+        std::fs::write(root.join("broken.zip"), b"not a zip").unwrap();
+
+        let lib = library(root);
+        let snapshot = lib.scan().await;
+        let mut names: Vec<_> = snapshot.books.iter().map(|b| b.file_name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["novel.zip", "one.cbz", "pages.ZIP", "single.zip"]);
+        let fb2 = lib.book("novel.zip").await.unwrap();
+        assert_eq!(fb2.title, "Novel");
+        assert!(!fb2.readable);
+        let strip = lib.book("single.zip").await.unwrap();
+        assert_eq!(strip.title, "Strip");
+        assert!(strip.readable);
+        let comic = lib.book("pages.ZIP").await.unwrap();
+        assert!(comic.readable);
+        assert_eq!(
+            metadata::read_cover(&root.join("pages.ZIP"), &comic.meta.cover.unwrap()).unwrap(),
+            b"1"
+        );
+        let edit = crate::store::MetaOverride {
+            cover: Some("custom.jpg".into()),
+            ..Default::default()
+        };
+        lib.store().set("pages.ZIP", edit).unwrap();
+        assert!(lib.book("pages.ZIP").await.unwrap().readable);
+    }
+
+    #[tokio::test]
+    async fn rejected_zips_are_cached_until_they_change() {
+        use crate::metadata::tests::write_zip;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.zip");
+        let lib = library(dir.path());
+        write_zip(&path, &[("data.json", b"{}")]);
+        assert!(lib.scan().await.books.is_empty());
+        assert!(lib.cache.lock().unwrap()["archive.zip"].meta.is_none());
+        write_zip(&path, &[("01.jpg", b"1"), ("02.jpg", b"2")]);
+        assert_eq!(lib.scan().await.books.len(), 1);
+        write_zip(&path, &[("app.exe", b"x"), ("icon.png", b"x")]);
+        assert!(lib.book("archive.zip").await.is_none());
+        assert!(lib.scan().await.books.is_empty());
+        std::fs::remove_file(path).unwrap();
+        lib.scan().await;
+        assert!(lib.cache.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -394,6 +394,30 @@ async fn two_uploads_of_the_same_name_at_once_do_not_replace_each_other() {
 }
 
 #[tokio::test]
+async fn source_archives_are_not_books_even_when_they_contain_images() {
+    let t = app();
+    let path = t.books().join("The-Nature-of-Code-Examples.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for name in ["data/01.png", "data/02.png", "data/03.png", "data/04.png", "sketch.pde"] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"example").unwrap();
+    }
+    zip.finish().unwrap();
+    t.write("novel.mobi", b"download only");
+
+    for url in ["/admin", "/opds/books", "/api/books"] {
+        let body = t.text(url).await;
+        assert!(!body.contains("The-Nature-of-Code-Examples"), "{url}");
+        assert!(body.contains("novel.mobi"), "{url}");
+    }
+    for route in ["info", "read", "cover"] {
+        let url = format!("/{route}/The-Nature-of-Code-Examples.zip");
+        assert_eq!(t.get(&url).await.0, StatusCode::NOT_FOUND, "{url}");
+    }
+    assert!(path.is_file());
+}
+
+#[tokio::test]
 async fn opds_catalog() {
     let t = app();
     write_epub(&t.books().join("quijote.epub"), "Don Quijote", "Cervantes");

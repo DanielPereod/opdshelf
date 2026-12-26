@@ -111,19 +111,28 @@ impl CoverSource {
 }
 
 pub fn read_metadata(path: &Path) -> BookMeta {
+    read_book_metadata(path).unwrap_or_default()
+}
+
+/// Book formats stay listed even when their metadata is damaged. A generic ZIP,
+/// on the other hand, needs evidence that it contains a book.
+pub(crate) fn read_book_metadata(path: &Path) -> Option<BookMeta> {
     let ext = paths::extension(&path.to_string_lossy());
     let result = match ext.as_str() {
         "epub" | "kepub" => read_epub(path),
         "fb2" => read_fb2_file(path),
-        "cbz" | "zip" | "fb2.zip" | "fbz" => read_zip_book(path),
+        "cbz" | "zip" | "fb2.zip" | "fbz" => read_zip_book(path, ext == "zip"),
         "pdf" => Ok(archive::read_pdf(path)),
         "cbr" | "cb7" | "cbt" | "rar" => Ok(archive::read_archive_comic(path)),
         _ => Ok(BookMeta::default()),
     };
-    result.unwrap_or_else(|err| {
-        tracing::debug!("could not read metadata of {}: {err}", path.display());
-        BookMeta::default()
-    })
+    match result {
+        Ok(meta) => Some(meta),
+        Err(err) => {
+            tracing::debug!("could not read metadata of {}: {err}", path.display());
+            (ext != "zip").then(BookMeta::default)
+        }
+    }
 }
 
 pub fn read_cover(path: &Path, cover: &CoverSource) -> Option<Vec<u8>> {
@@ -509,11 +518,32 @@ fn opf_series(metadata: roxmltree::Node) -> (Option<String>, Option<String>) {
 // ---------------------------------------------------------------------------
 // Comics and zipped books
 
-fn read_zip_book(path: &Path) -> Result<BookMeta, String> {
+/// Without ComicInfo.xml, require multiple pages and allow only a minority
+/// of sidecar files. Even an image-heavy project can have a single source
+/// file, so a ratio of images to files alone is not enough.
+fn looks_like_comic(zip: &Zip) -> bool {
+    let (mut images, mut sidecars) = (0usize, 0usize);
+    for name in zip.file_names().filter(|n| archive::is_visible_entry(n)) {
+        let file = paths::file_name(name);
+        if image_mime(file).is_some() {
+            images += 1;
+        } else if file.eq_ignore_ascii_case("Thumbs.db") || file.eq_ignore_ascii_case("desktop.ini") {
+            continue;
+        } else {
+            match paths::extension(file).as_str() {
+                "txt" | "nfo" | "md" | "sfv" | "xml" | "opf" => sidecars += 1,
+                _ => return false,
+            }
+        }
+    }
+    images >= 2 && images >= 2 * sidecars
+}
+
+fn read_zip_book(path: &Path, plain_zip: bool) -> Result<BookMeta, String> {
     let mut zip = open_zip(path)?;
     let fb2_entry = zip
         .file_names()
-        .find(|n| n.to_lowercase().ends_with(".fb2"))
+        .find(|n| (!plain_zip || archive::is_visible_entry(n)) && n.to_lowercase().ends_with(".fb2"))
         .map(str::to_string);
     if let Some(entry) = fb2_entry {
         let xml = read_entry(&mut zip, &entry, MAX_FB2_BYTES)?;
@@ -524,17 +554,28 @@ fn read_zip_book(path: &Path) -> Result<BookMeta, String> {
         return Ok(meta);
     }
 
-    let mut meta = BookMeta::default();
     let comic_info = zip
         .file_names()
-        .find(|n| n.eq_ignore_ascii_case("ComicInfo.xml"))
+        .find(|n| {
+            if plain_zip {
+                paths::file_name(n).eq_ignore_ascii_case("ComicInfo.xml") && archive::is_visible_entry(n)
+            } else {
+                n.eq_ignore_ascii_case("ComicInfo.xml")
+            }
+        })
         .map(str::to_string);
-    if let Some(xml) = comic_info {
-        if let Ok(xml) = read_entry(&mut zip, &xml, MAX_XML_BYTES) {
-            meta = parse_comic_info(&String::from_utf8_lossy(&xml)).unwrap_or_default();
-        }
+    if plain_zip && comic_info.is_none() && !looks_like_comic(&zip) {
+        return Err("not a comic or an FB2 book".into());
     }
-    meta.cover = find_zip_cover(&zip);
+    let cover = find_zip_cover(&zip);
+    if plain_zip && cover.is_none() {
+        return Err("comic without pages".into());
+    }
+    let mut meta = comic_info
+        .and_then(|name| read_entry(&mut zip, &name, MAX_XML_BYTES).ok())
+        .and_then(|xml| parse_comic_info(&String::from_utf8_lossy(&xml)).ok())
+        .unwrap_or_default();
+    meta.cover = cover;
     Ok(meta)
 }
 

@@ -177,6 +177,8 @@ All settings are environment variables.
 
 Default extensions: `epub kepub pdf fb2 fbz mobi azw azw3 azw4 cbz cbr cb7 cbt djvu rtf txt html htm doc docx odt zip` (plus `.fb2.zip`).
 
+Plain `.zip` files are listed only if they contain an FB2 book or look like a comic: an image with `ComicInfo.xml`, or multiple images with at most one text or metadata file per two images. This keeps source code and other mixed archives off the shelf. Use `.cbz` for comics that don't match this rule.
+
 Hidden files and folders (starting with `.`) are ignored.
 
 PDF metadata and covers need `pdfinfo` and `pdftoppm` (poppler), and CBR/CB7/CBT support needs `bsdtar` (libarchive). Both are included in the Docker image; when running from source, install `poppler-utils` and `libarchive-tools` (or your distribution's equivalents). Without them those files are still listed and downloadable.

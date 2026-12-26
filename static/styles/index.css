@@ -525,11 +525,69 @@ input[type="checkbox"] {
   color: var(--muted);
 }
 
+/* Search always comes first. A folder spans its own row; other shelf titles
+   share the last row with the library actions. */
+.library-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: auto;
+  padding-block: var(--sp-2);
+}
+
+.library-search,
+.library-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.library-search {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.library-actions {
+  grid-column: 2;
+  flex-wrap: wrap;
+}
+
+.library-toolbar h1:not(:has(button)) {
+  display: flex;
+  align-items: baseline;
+}
+
+.library-toolbar h1:not(:has(button)) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-toolbar h1:has(button) {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: normal;
+  /* Keep the actions and books reachable even on unusually deep paths. */
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.library-toolbar .text-link {
+  max-width: 100%;
+  padding-inline: var(--sp-1);
+  overflow-wrap: anywhere;
+  outline-offset: -2px;
+}
+
+.library-toolbar .text-link[aria-current] {
+  color: var(--fg);
+  font-weight: 700;
+}
+
 .search {
   position: relative;
   flex: 1;
   min-width: 0;
-  max-width: 360px;
 }
 
 .search i {
@@ -3362,44 +3420,20 @@ a.top-book:hover {
   }
 }
 
-/* A narrow list (phones, tablets with the menu open): the search field gets
-   a row of its own below the title and the actions */
+/* A narrow list (phones, tablets with the menu open) */
 @container main (max-width: 780px) {
-  /* Title and actions on top, the search field on its own row below */
   .toolbar {
     flex-wrap: wrap;
     height: auto;
     min-height: var(--bar);
     padding: var(--sp-2) var(--sp-3);
-    gap: var(--sp-2);
+    gap: var(--sp-1) var(--sp-2);
   }
 
   .toolbar h1 {
     flex: 1 1 auto;
     margin: 0;
     font-size: var(--fs-md);
-  }
-
-  /* The spacer breaks the line; search and sort follow it */
-  .toolbar {
-    row-gap: var(--sp-1);
-  }
-
-  .toolbar > .search + .spacer {
-    order: 1;
-    flex-basis: 100%;
-    height: 0;
-  }
-
-  .toolbar > .search,
-  .toolbar .sort-select,
-  .toolbar .select-btn {
-    order: 2;
-  }
-
-  .toolbar > .search {
-    flex: 1 1 120px;
-    max-width: none;
   }
 
   /* The sort menu is just its icon; the options open as usual */
@@ -3467,6 +3501,16 @@ a.top-book:hover {
 
   .c-fmt,
   .c-size {
+    display: none;
+  }
+}
+
+@container main (max-width: 480px) {
+  .library-actions {
+    gap: var(--sp-1);
+  }
+
+  .sel-label {
     display: none;
   }
 }
@@ -5318,10 +5362,6 @@ g.hl-note-mark line {
 .dragging .nav-folder .nav-more,
 .dragging .nav-toggle {
   visibility: hidden;
-}
-
-.folder-more {
-  margin-left: calc(var(--sp-2) * -1);
 }
 
 /* Dragging: "The library root" shows above the folders as a target, and

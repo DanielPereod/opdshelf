@@ -105,51 +105,55 @@
   <div class="scrim" id="scrim"></div>
 
   <main class="main" id="libraryView" tabindex="-1" {{#if shellPage}}hidden{{/if}}>
-    <header class="toolbar">
-      <button type="button" class="icon-btn menu-btn" data-menu title="{{t "Shelves"}}" aria-label="{{t "Shelves"}}"><i
-          class="fas fa-bars"></i></button>
-      <h1><span id="shelfTitle">{{t "All books"}}</span><small id="shownCount">{{total}}</small></h1>
-      <button type="button" class="icon-btn folder-more" id="folderMenuBtn" aria-haspopup="menu" aria-expanded="false"
-        title="{{t "Folder actions"}}" aria-label="{{t "Folder actions"}}" hidden><i class="fas fa-ellipsis"></i></button>
-      <label class="search">
-        <i class="fas fa-magnifying-glass"></i>
-        <input type="search" id="bookSearch" class="input" placeholder="{{t "Search"}}"
-          aria-label="{{t "Search title, author or file"}}">
-        <kbd>/</kbd>
-      </label>
-      <span class="spacer"></span>
-      {{#if books}}
-      <label class="sort-select">
-        <span class="visually-hidden">{{t "Sort by"}}</span>
-        <i class="fas fa-arrow-down-wide-short" aria-hidden="true"></i>
-        <select id="sortSelect" class="input">
-          <option value="date:desc">{{t "Newest first"}}</option>
-          <option value="name:asc">{{t "Title A–Z"}}</option>
-          <option value="name:desc">{{t "Title Z–A"}}</option>
-          <option value="author:asc">{{t "Author"}}</option>
-          <option value="progress:desc">{{t "Progress"}}</option>
-          <option value="size:desc">{{t "Size"}}</option>
-          <option value="folder:asc">{{t "Folder"}}</option>
-          <option value="format:asc">{{t "Format"}}</option>
-        </select>
-      </label>
-      <button type="button" class="btn btn-quiet select-btn" id="selectBtn" aria-pressed="false" title="{{t "Select books"}}"><i
-          class="far fa-square-check"></i><span class="sel-label">{{t "Select"}}</span></button>
-      {{/if}}
-      <div class="segmented" role="group" aria-label="{{t "View"}}">
-        <button type="button" class="icon-btn" data-view="list" title="{{t "List"}}" aria-label="{{t "List"}}"><i
-            class="fas fa-list"></i></button>
-        <button type="button" class="icon-btn" data-view="grid" title="{{t "Covers"}}" aria-label="{{t "Covers"}}"><i
-            class="fas fa-grip"></i></button>
+    <header class="toolbar library-toolbar">
+      <div class="library-search">
+        <button type="button" class="icon-btn menu-btn" data-menu title="{{t "Shelves"}}" aria-label="{{t "Shelves"}}"><i
+            class="fas fa-bars"></i></button>
+        <label class="search">
+          <i class="fas fa-magnifying-glass"></i>
+          <input type="search" id="bookSearch" class="input" placeholder="{{t "Search"}}"
+            aria-label="{{t "Search title, author or file"}}">
+          <kbd>/</kbd>
+        </label>
       </div>
-      {{#unless readOnly}}
-      <button type="button" class="btn btn-primary" id="uploadBtn" aria-label="{{t "Upload"}}">
-        <i class="fas fa-arrow-up-from-bracket"></i><span class="label">{{t "Upload"}}</span>
-      </button>
-      <button type="button" class="btn btn-primary" id="articleBtn" aria-label="{{t "Save article"}}" hidden>
-        <i class="fas fa-plus"></i><span class="label">{{t "Save article"}}</span>
-      </button>
-      {{/unless}}
+      <h1><span id="shelfTitle">{{t "All books"}}</span><small id="shownCount">{{total}}</small></h1>
+      <div class="library-actions">
+        <button type="button" class="icon-btn" id="folderMenuBtn" aria-haspopup="menu" aria-expanded="false"
+          title="{{t "Folder actions"}}" aria-label="{{t "Folder actions"}}" hidden><i class="fas fa-ellipsis"></i></button>
+        {{#if books}}
+        <label class="sort-select">
+          <span class="visually-hidden">{{t "Sort by"}}</span>
+          <i class="fas fa-arrow-down-wide-short" aria-hidden="true"></i>
+          <select id="sortSelect" class="input">
+            <option value="date:desc">{{t "Newest first"}}</option>
+            <option value="name:asc">{{t "Title A–Z"}}</option>
+            <option value="name:desc">{{t "Title Z–A"}}</option>
+            <option value="author:asc">{{t "Author"}}</option>
+            <option value="progress:desc">{{t "Progress"}}</option>
+            <option value="size:desc">{{t "Size"}}</option>
+            <option value="folder:asc">{{t "Folder"}}</option>
+            <option value="format:asc">{{t "Format"}}</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn-quiet select-btn" id="selectBtn" aria-pressed="false"
+          aria-label="{{t "Select books"}}" title="{{t "Select books"}}"><i class="far fa-square-check"></i><span
+            class="sel-label">{{t "Select"}}</span></button>
+        {{/if}}
+        <div class="segmented" role="group" aria-label="{{t "View"}}">
+          <button type="button" class="icon-btn" data-view="list" title="{{t "List"}}" aria-label="{{t "List"}}"><i
+              class="fas fa-list"></i></button>
+          <button type="button" class="icon-btn" data-view="grid" title="{{t "Covers"}}" aria-label="{{t "Covers"}}"><i
+              class="fas fa-grip"></i></button>
+        </div>
+        {{#unless readOnly}}
+        <button type="button" class="btn btn-primary" id="uploadBtn" aria-label="{{t "Upload"}}">
+          <i class="fas fa-arrow-up-from-bracket"></i><span class="label">{{t "Upload"}}</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="articleBtn" aria-label="{{t "Save article"}}" hidden>
+          <i class="fas fa-plus"></i><span class="label">{{t "Save article"}}</span>
+        </button>
+        {{/unless}}
+      </div>
     </header>
 
     {{#unless shellPage}}
@@ -834,15 +838,19 @@
       // in the history, so Back returns to that page
       const fromPage = currentPage();
       showPage('library');
-      if (button.dataset.shelf === 'folder') revealFolder(button.dataset.value);
       const group = button.closest('details');
       if (group) group.open = true;
       if (group && button.classList.contains('extra')) group.classList.add('expanded');
       document.querySelectorAll('[data-shelf]').forEach((b) => b.setAttribute('aria-current', b === button));
       state.shelf = button.dataset.shelf;
       state.value = button.dataset.value || '';
-      $('shelfTitle').textContent = button.querySelector('.label').textContent;
       const folder = state.shelf === 'folder' ? state.value : '';
+      if (folder) {
+        revealFolder(folder);
+        renderFolderPath(folder);
+      } else {
+        $('shelfTitle').textContent = button.querySelector('.label').textContent;
+      }
       $('folderMenuBtn').hidden = !folder;
       if ($('articleBtn')) {
         $('articleBtn').hidden = state.shelf !== 'articles';
@@ -868,7 +876,7 @@
     document.addEventListener('click', (e) => {
       const go = e.target.closest('[data-goto-shelf]');
       if (go) selectShelf(document.querySelector(`[data-shelf="${go.dataset.gotoShelf}"]`));
-      // An author or a series in the book panel shows its shelf
+      // Folder breadcrumbs and the author and series links in the book panel
       const link = e.target.closest('[data-goto]');
       if (link) {
         const shelf = Array.from(document.querySelectorAll(`.nav-item[data-shelf="${link.dataset.goto}"]`))
@@ -876,7 +884,8 @@
         if (shelf) {
           if (panelFloats.matches) closePanel(true);
           selectShelf(shelf);
-          shelf.scrollIntoView({ block: 'nearest' });
+          // Revealing a collapsed folder may have rebuilt the sidebar.
+          $('side').querySelector('[data-shelf][aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
         }
       }
     });
@@ -1901,6 +1910,23 @@
       };
       pick.replaceChildren(choice('', 'fas fa-house', t('The library root'), 0),
         ...folders.map((f) => choice(f, 'far fa-folder', baseName(f), f.split('/').length - 1, counts.get(f) || 0)));
+    }
+    function renderFolderPath(folder) {
+      const title = $('shelfTitle');
+      const focused = title.contains(document.activeElement);
+      title.replaceChildren();
+      for (const path of [...ancestorsOf(folder).reverse(), folder]) {
+        const crumb = document.createElement('button');
+        crumb.type = 'button';
+        crumb.className = 'text-link';
+        crumb.dataset.goto = 'folder';
+        crumb.dataset.value = path;
+        crumb.textContent = baseName(path);
+        title.append(crumb);
+        if (path === folder) crumb.setAttribute('aria-current', 'location');
+        else title.append('/');
+      }
+      if (focused) title.lastElementChild.focus({ preventScroll: true });
     }
     // Opens the folders a folder is in, so it can be seen
     function revealFolder(path) {

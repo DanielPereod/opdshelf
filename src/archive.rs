@@ -270,12 +270,16 @@ pub fn read_archive_comic(path: &Path) -> BookMeta {
     meta
 }
 
+/// Skip directories, hidden files and macOS resource forks both when
+/// recognising a ZIP comic and when listing its pages.
+pub(crate) fn is_visible_entry(name: &str) -> bool {
+    !name.ends_with('/') && !name.contains("__MACOSX") && !paths::file_name(name).starts_with('.')
+}
+
 /// Image entries of a comic in reading order.
 pub fn sorted_images<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut images: Vec<&str> = names
-        .filter(|n| {
-            metadata::image_mime(n).is_some() && !n.contains("__MACOSX") && !paths::file_name(n).starts_with('.')
-        })
+        .filter(|n| is_visible_entry(n) && metadata::image_mime(n).is_some())
         .collect();
     images.sort_by(|a, b| natural_cmp(a, b));
     images.into_iter().map(str::to_string).collect()

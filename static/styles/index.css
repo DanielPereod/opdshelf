@@ -374,16 +374,33 @@ input[type="checkbox"] {
 .app {
   height: 100%;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: 100%;
 }
 
 .side {
+  position: relative;
+  width: var(--side-width, 232px);
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--line);
   background: var(--pane);
+}
+
+/* Start at the border and extend into the library, clear of the scrollbar. */
+.side-resize {
+  position: absolute;
+  inset: 0 auto 0 100%;
+  z-index: 2;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.side-resize:is(:hover, :active, :focus-visible) {
+  border-left: 3px solid var(--muted);
 }
 
 .brand {
@@ -4430,7 +4447,7 @@ g.hl-note-mark line {
 
 @media (max-width: 1100px) {
   .app {
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .insp {
@@ -4477,6 +4494,10 @@ g.hl-note-mark line {
     transform: translateX(-105%);
     transition: transform 0.2s, visibility 0.2s;
     visibility: hidden;
+  }
+
+  .side-resize {
+    display: none;
   }
 
   .side.open {

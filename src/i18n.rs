@@ -195,6 +195,8 @@ impl HelperDef for TranslateHelper {
 /// this order, so a specific one goes before a general one.
 pub const SPANISH: &[(&str, &str)] = &[
     ("Shelves", "Estanterías"),
+    ("Resize sidebar", "Cambiar el ancho de la barra lateral"),
+    ("Drag to resize. Double-click to reset.", "Arrastra para cambiar el ancho. Haz doble clic para restablecerlo."),
     ("Not found - OPDShelf", "No encontrado - OPDShelf"),
     ("This page does not exist", "Esta página no existe"),
     (

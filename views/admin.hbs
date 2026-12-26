@@ -101,6 +101,9 @@
         {{/if}}
       </div>
     </div>
+    <div class="side-resize" id="sideResize" role="separator" tabindex="0" aria-orientation="vertical"
+      aria-controls="side" aria-valuemin="180" aria-valuenow="232" aria-label="{{t "Resize sidebar"}}"
+      title="{{t "Drag to resize. Double-click to reset."}}"></div>
   </aside>
   <div class="scrim" id="scrim"></div>
 
@@ -2643,12 +2646,64 @@
       uploadTo(e.dataTransfer.files, $('uploadDialog').open ? undefined : currentFolder());
     });
 
-    // ------------------------------------------------------------ misc
+    // ------------------------------------------------------------ sidebar
     const side = $('side');
     function closeMenu() { side.classList.remove('open'); }
     document.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => side.classList.toggle('open')));
     $('scrim').addEventListener('click', closeMenu);
 
+    {
+      const handle = $('sideResize');
+      const key = 'opdshelf:side-width';
+      const min = Number(handle.getAttribute('aria-valuemin'));
+      const defaultWidth = Number(handle.getAttribute('aria-valuenow'));
+      let preferred = Number(storeGet(key)) || defaultWidth;
+      let width, max;
+
+      function resize(value, save = false) {
+        width = Math.max(min, Math.min(max, Math.round(value)));
+        side.style.setProperty('--side-width', width + 'px');
+        handle.setAttribute('aria-valuenow', width);
+        if (save) {
+          preferred = width;
+          storeSet(key, width);
+        }
+      }
+
+      // Leave at least half the space beside the docked inspector for the books.
+      // A smaller window only limits the width; it doesn't change the preference.
+      const layout = new ResizeObserver(() => {
+        const available = $('app').clientWidth - (panelFloats.matches ? 0 : insp.offsetWidth);
+        max = Math.max(min, Math.floor(available / 2));
+        handle.setAttribute('aria-valuemax', max);
+        resize(preferred);
+      });
+      layout.observe($('app'));
+      layout.observe(insp);
+
+      let drag;
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || drag) return;
+        handle.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, x: e.clientX, width };
+      });
+      handle.addEventListener('pointermove', (e) => {
+        if (drag?.id === e.pointerId) resize(drag.width + e.clientX - drag.x);
+      });
+      handle.addEventListener('lostpointercapture', (e) => {
+        if (drag?.id !== e.pointerId) return;
+        if (width !== drag.width) resize(width, true);
+        drag = null;
+      });
+      handle.addEventListener('dblclick', () => resize(defaultWidth, true));
+      handle.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        resize(width + (e.key === 'ArrowRight' ? 16 : -16), true);
+      });
+    }
+
+    // ------------------------------------------------------------ misc
     async function copyText(el, button) {
       const icon = button.querySelector('i');
       try {
